@@ -1,8 +1,12 @@
 
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:job_portal/User_side/home_page.dart';
 
 import '../references/reference.dart';
+import '../services/auth_service.dart';
+import '../services/firestore_service.dart';
 
 class ApplyJobPage extends StatefulWidget {
   final Map<String, dynamic>? job;
@@ -21,18 +25,47 @@ class _ApplyJobPageState extends State<ApplyJobPage> {
   static const Color greenColor = Color(0xFF16845B);
 
   final _formKey = GlobalKey<FormState>();
+  bool isSubmitting = false;
+  Map<String, dynamic>? _userProfile;
 
-  final fullNameController =
-  TextEditingController(text: "Rahul Sharma");
-  final emailController =
-  TextEditingController(text: "rahulsharma@gmail.com");
-  final phoneController =
-  TextEditingController(text: "+91 98765 43210");
+  late final TextEditingController fullNameController;
+  late final TextEditingController emailController;
+  late final TextEditingController phoneController;
   final salaryController = TextEditingController();
   final dateController = TextEditingController();
   final coverLetterController = TextEditingController();
 
-  final String staticResumeName = "Rahul_Sharma_Resume.pdf";
+  String staticResumeName = "Resume.pdf";
+
+  @override
+  void initState() {
+    super.initState();
+    final user = AuthService().currentUser;
+    fullNameController = TextEditingController(text: user?.displayName ?? "");
+    emailController = TextEditingController(text: user?.email ?? "");
+    phoneController = TextEditingController();
+    _loadUserProfile();
+  }
+
+  Future<void> _loadUserProfile() async {
+    final uid = AuthService().currentUser?.uid;
+    if (uid == null) return;
+    final profile = await AuthService().getUserProfile(uid);
+    if (profile != null && mounted) {
+      setState(() {
+        _userProfile = profile;
+        if (fullNameController.text.isEmpty && profile['fullName'] != null) {
+          fullNameController.text = profile['fullName'].toString();
+        }
+        if (emailController.text.isEmpty && profile['email'] != null) {
+          emailController.text = profile['email'].toString();
+        }
+        if (phoneController.text.isEmpty && (profile['phone'] != null || profile['mobile'] != null)) {
+          phoneController.text = (profile['phone'] ?? profile['mobile']).toString();
+        }
+      });
+    }
+  }
 
   String get jobTitle =>
       widget.job?['title'] ?? "Senior React Developer";
@@ -86,35 +119,120 @@ class _ApplyJobPageState extends State<ApplyJobPage> {
     }
   }
 
-  void submitApplication() {
+  Future<void> submitApplication() async {
     FocusScope.of(context).unfocus();
 
     if (!_formKey.currentState!.validate()) {
       return;
     }
 
-    final application = <String, dynamic>{
-      'title': jobTitle,
-      'company': companyName,
-      'location': location,
-      'status': 'Applied',
-      'fullName': fullNameController.text.trim(),
-      'email': emailController.text.trim(),
-      'phone': phoneController.text.trim(),
-      'salary': salaryController.text.trim(),
-      'startDate': dateController.text,
-      'coverLetter': coverLetterController.text.trim(),
-      'resume': staticResumeName,
-    };
+    setState(() => isSubmitting = true);
 
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text("Application submitted successfully!"),
-        behavior: SnackBarBehavior.floating,
-      ),
-    );
+    try {
+      final user = FirebaseAuth.instance.currentUser;
+      if (user == null) {
+        if (!mounted) return;
+        setState(() => isSubmitting = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text("Please sign in to submit your job application."),
+            backgroundColor: Colors.orange,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+        return;
+      }
 
-    Navigator.pop(context, application);
+      final applicantId = user.uid;
+      String employerId = (widget.job?['employerId'] ?? widget.job?['employer_id'] ?? '').toString();
+      final jobId = (widget.job?['id'] ?? widget.job?['jobId'] ?? widget.job?['job_id'] ?? '').toString();
+
+      if (employerId.isEmpty && jobId.isNotEmpty && jobId != 'job_default') {
+        try {
+          final jobDoc = await FirebaseFirestore.instance.collection('jobs').doc(jobId).get();
+          if (jobDoc.exists && jobDoc.data() != null) {
+            employerId = (jobDoc.data()!['employerId'] ?? jobDoc.data()!['employer_id'] ?? '').toString();
+          }
+        } catch (_) {}
+      }
+
+      if (employerId.isEmpty) {
+        employerId = 'emp_default';
+      }
+
+      final now = DateTime.now();
+      final months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+      final appliedDate = "${months[now.month - 1]} ${now.day}, ${now.year}";
+      final shortName = (widget.job?['shortName'] ?? (companyName.length > 3 ? companyName.substring(0, 3).toUpperCase() : companyName.toUpperCase())).toString();
+
+      final exp = (_userProfile?['experience'] ?? _userProfile?['totalExperience'] ?? 'Not specified').toString();
+      List<String> skillList = [];
+      if (_userProfile?['technicalSkills'] is List) {
+        skillList = List<String>.from((_userProfile!['technicalSkills'] as List).map((e) => e.toString()));
+      } else if (_userProfile?['skills'] is List) {
+        skillList = List<String>.from((_userProfile!['skills'] as List).map((e) => e.toString()));
+      } else if (_userProfile?['technicalSkills'] != null && _userProfile!['technicalSkills'].toString().trim().isNotEmpty) {
+        skillList = _userProfile!['technicalSkills'].toString().split(',').map((s) => s.trim()).where((s) => s.isNotEmpty).toList();
+      }
+      final skillsStr = skillList.join(', ');
+
+      final application = <String, dynamic>{
+        'applicantId': applicantId,
+        'userId': applicantId,
+        'user_id': applicantId,
+        'employerId': employerId,
+        'employer_id': employerId,
+        'jobId': jobId.isNotEmpty ? jobId : 'job_default',
+        'job_id': jobId.isNotEmpty ? jobId : 'job_default',
+        'title': jobTitle,
+        'jobTitle': jobTitle,
+        'company': companyName,
+        'location': location,
+        'shortName': shortName,
+        'status': 'Applied',
+        'date': appliedDate,
+        'appliedDate': appliedDate,
+        'fullName': fullNameController.text.trim(),
+        'applicantName': fullNameController.text.trim(),
+        'email': emailController.text.trim(),
+        'applicantEmail': emailController.text.trim(),
+        'phone': phoneController.text.trim(),
+        'applicantPhone': phoneController.text.trim(),
+        'expectedSalary': salaryController.text.trim(),
+        'availableDate': dateController.text.isNotEmpty ? dateController.text : 'Immediate',
+        'coverLetter': coverLetterController.text.trim(),
+        'resume': staticResumeName,
+        'resumeName': staticResumeName,
+        'experience': exp,
+        'skills': skillsStr,
+        'skillList': skillList,
+      };
+
+      await FirestoreService().submitApplication(application);
+
+      if (!mounted) return;
+      setState(() => isSubmitting = false);
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text("Application submitted successfully!"),
+          backgroundColor: Colors.green,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+
+      Navigator.pop(context, true);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => isSubmitting = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text("Error submitting application: $e"),
+          backgroundColor: Colors.red,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    }
   }
 
   TextStyle get labelStyle => TextStyle(
@@ -357,14 +475,23 @@ class _ApplyJobPageState extends State<ApplyJobPage> {
           height: 49,
           width: isWide ? null : double.infinity,
           child: ElevatedButton.icon(
-            onPressed: submitApplication,
-            icon: const Icon(
-              Icons.send_rounded,
-              size: 18,
-            ),
-            label: const Text(
-              "Submit Application",
-              style: TextStyle(
+            onPressed: isSubmitting ? null : submitApplication,
+            icon: isSubmitting
+                ? const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: Colors.white,
+                    ),
+                  )
+                : const Icon(
+                    Icons.send_rounded,
+                    size: 18,
+                  ),
+            label: Text(
+              isSubmitting ? "Submitting..." : "Submit Application",
+              style: const TextStyle(
                 fontSize: 14,
                 fontWeight: FontWeight.w600,
               ),

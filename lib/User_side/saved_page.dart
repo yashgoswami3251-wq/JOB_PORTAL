@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:job_portal/User_side/profile.dart';
 import '../references/reference.dart';
 import 'job_details_page.dart';
 

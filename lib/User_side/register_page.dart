@@ -1,45 +1,35 @@
 
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../Employe_side/homepage.dart';
+import '../Riverpod/profileprovider.dart';
 import '../references/reference.dart';
+import '../services/auth_service.dart';
+import 'home_page.dart';
 import 'login.dart';
 
-void main() {
-  runApp(const RegisterApp());
-}
+class RegistrationPage extends ConsumerStatefulWidget {
+  final bool initialIsJobSeeker;
 
-class RegisterApp extends StatelessWidget {
-  const RegisterApp({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'HireHub Registration',
-      debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        primarySwatch: Colors.blue,
-        fontFamily: 'Roboto',
-        scaffoldBackgroundColor: Colors.white,
-      ),
-      home: const RegistrationPage(),
-    );
-  }
-}
-
-class RegistrationPage extends StatefulWidget {
-  const RegistrationPage({super.key});
+  const RegistrationPage({
+    super.key,
+    this.initialIsJobSeeker = true,
+  });
 
   @override
-  State<RegistrationPage> createState() => _RegistrationPageState();
+  ConsumerState<RegistrationPage> createState() => _RegistrationPageState();
 }
 
-class _RegistrationPageState extends State<RegistrationPage> {
+class _RegistrationPageState extends ConsumerState<RegistrationPage> {
   final _formKey = GlobalKey<FormState>();
 
-  bool isJobSeeker = false;
+  late bool isJobSeeker;
   bool agreeTerms = false;
   bool obscurePassword = true;
   bool obscureConfirmPassword = true;
+  bool isLoading = false;
 
   final emailController = TextEditingController();
   final phoneController = TextEditingController();
@@ -50,6 +40,12 @@ class _RegistrationPageState extends State<RegistrationPage> {
 
   final fullNameController = TextEditingController();
   final bioController = TextEditingController();
+  final experienceController = TextEditingController();
+  final educationController = TextEditingController();
+  final dobController = TextEditingController();
+  final skillsController = TextEditingController();
+  String selectedGender = 'Male';
+  final List<String> genders = ['Male', 'Female', 'Other'];
 
   final companyNameController = TextEditingController();
   final contactPersonController = TextEditingController();
@@ -77,7 +73,16 @@ class _RegistrationPageState extends State<RegistrationPage> {
     '500+ employees',
   ];
 
-  static const Color primaryNavy = Color(0xFF1F2E4D);
+  @override
+  void initState() {
+    super.initState();
+    isJobSeeker = widget.initialIsJobSeeker;
+    final now = DateTime.now();
+    final day = now.day.toString().padLeft(2, '0');
+    final month = now.month.toString().padLeft(2, '0');
+    final year = now.year.toString();
+    dateController.text = '$day-$month-$year';
+  }
 
   @override
   void dispose() {
@@ -89,11 +94,33 @@ class _RegistrationPageState extends State<RegistrationPage> {
     confirmPasswordController.dispose();
     fullNameController.dispose();
     bioController.dispose();
+    experienceController.dispose();
+    educationController.dispose();
+    dobController.dispose();
+    skillsController.dispose();
     companyNameController.dispose();
     contactPersonController.dispose();
     websiteController.dispose();
     aboutCompanyController.dispose();
     super.dispose();
+  }
+
+  Future<void> _selectDob(BuildContext context) async {
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: DateTime(2000, 1, 1),
+      firstDate: DateTime(1950),
+      lastDate: DateTime.now(),
+    );
+
+    if (picked != null) {
+      setState(() {
+        final day = picked.day.toString().padLeft(2, '0');
+        final month = picked.month.toString().padLeft(2, '0');
+        final year = picked.year.toString();
+        dobController.text = '$day-$month-$year';
+      });
+    }
   }
 
   Future<void> _selectRegistrationDate(BuildContext context) async {
@@ -242,7 +269,7 @@ class _RegistrationPageState extends State<RegistrationPage> {
     return null;
   }
 
-  void _handleRegistration() {
+  Future<void> _handleRegistration() async {
     FocusScope.of(context).unfocus();
 
     if (!_formKey.currentState!.validate()) {
@@ -256,14 +283,125 @@ class _RegistrationPageState extends State<RegistrationPage> {
       return;
     }
 
-    final role = isJobSeeker ? 'Job Seeker' : 'Employee';
-    _showSnackBar(
-      'Successfully registered as $role!',
-      isSuccess: true,
-    );
+    setState(() => isLoading = true);
 
-    Navigator.push(context, MaterialPageRoute(builder: (context)=>MyApp()));
-    // TODO: Connect your database or backend API here.
+    try {
+      final authService = AuthService();
+      final role = isJobSeeker ? 'user' : 'employer';
+      final fullName = isJobSeeker
+          ? fullNameController.text.trim()
+          : (contactPersonController.text.trim().isNotEmpty
+              ? contactPersonController.text.trim()
+              : companyNameController.text.trim());
+
+      final additionalData = <String, dynamic>{
+        'phone': phoneController.text.trim(),
+        'location': locationController.text.trim(),
+        'registrationDate': dateController.text.trim(),
+      };
+
+      if (isJobSeeker) {
+        additionalData['bio'] = bioController.text.trim();
+        additionalData['aboutMe'] = bioController.text.trim();
+        additionalData['experience'] = experienceController.text.trim();
+        additionalData['education'] = educationController.text.trim();
+        additionalData['dateOfBirth'] = dobController.text.trim();
+        additionalData['gender'] = selectedGender;
+
+        final skillsList = skillsController.text
+            .split(',')
+            .map((s) => s.trim())
+            .where((s) => s.isNotEmpty)
+            .toList();
+        additionalData['technicalSkills'] = skillsList;
+        additionalData['skills'] = skillsList;
+      } else {
+        additionalData['companyName'] = companyNameController.text.trim();
+        additionalData['contactPerson'] = contactPersonController.text.trim();
+        additionalData['industry'] = selectedIndustry ?? '';
+        additionalData['companySize'] = selectedCompanySize ?? '';
+        String website = websiteController.text.trim();
+        if (website.isNotEmpty &&
+            !website.startsWith('http://') &&
+            !website.startsWith('https://')) {
+          website = 'https://$website';
+        }
+        additionalData['website'] = website;
+        additionalData['aboutCompany'] = aboutCompanyController.text.trim();
+      }
+
+      await authService.registerWithEmailPassword(
+        email: emailController.text.trim(),
+        password: passwordController.text,
+        fullName: fullName,
+        role: role,
+        additionalData: additionalData,
+      );
+
+      if (!mounted) return;
+      setState(() => isLoading = false);
+
+      _showSnackBar(
+        'Account created successfully!',
+        isSuccess: true,
+      );
+
+      if (isJobSeeker) {
+        final skillsList = skillsController.text
+            .split(',')
+            .map((s) => s.trim())
+            .where((s) => s.isNotEmpty)
+            .toList();
+
+        ref.read(profileProvider.notifier).loadFromFirestore({
+          'fullName': fullName,
+          'email': emailController.text.trim(),
+          'phone': phoneController.text.trim(),
+          'mobile': phoneController.text.trim(),
+          'location': locationController.text.trim(),
+          'experience': experienceController.text.trim(),
+          'education': educationController.text.trim(),
+          'dateOfBirth': dobController.text.trim(),
+          'gender': selectedGender,
+          'technicalSkills': skillsList,
+          'skills': skillsList,
+          'registrationDate': dateController.text.trim(),
+          'date': dateController.text.trim(),
+          'bio': bioController.text.trim(),
+          'aboutMe': bioController.text.trim(),
+        });
+
+        Navigator.pushAndRemoveUntil(
+          context,
+          MaterialPageRoute(builder: (context) => const HomePage()),
+          (route) => false,
+        );
+      } else {
+        Navigator.pushAndRemoveUntil(
+          context,
+          MaterialPageRoute(builder: (context) => const EmployeeHomePage()),
+          (route) => false,
+        );
+      }
+    } on FirebaseAuthException catch (e) {
+      if (!mounted) return;
+      setState(() => isLoading = false);
+      String msg = 'Registration failed.';
+      if (e.code == 'email-already-in-use') {
+        msg = 'An account already exists for that email.';
+      } else if (e.code == 'weak-password') {
+        msg = 'The password provided is too weak.';
+      } else if (e.code == 'invalid-email') {
+        msg = 'The email address is invalid.';
+      } else {
+        msg = e.message ?? 'Registration failed.';
+      }
+      _showSnackBar(msg);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => isLoading = false);
+      _showSnackBar('Error: ${e.toString()}');
+    }
   }
 
   void _showSnackBar(String message, {bool isSuccess = false}) {
@@ -474,15 +612,24 @@ class _RegistrationPageState extends State<RegistrationPage> {
                             ),
                             elevation: 0,
                           ),
-                          onPressed: _handleRegistration,
-                          child: const Text(
-                            'Create Account',
-                            style: TextStyle(
-                              fontSize: 15,
-                              fontWeight: FontWeight.bold,
-                              color: Colors.white,
-                            ),
-                          ),
+                          onPressed: isLoading ? null : _handleRegistration,
+                          child: isLoading
+                              ? const SizedBox(
+                                  width: 22,
+                                  height: 22,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: Colors.white,
+                                  ),
+                                )
+                              : const Text(
+                                  'Create Account',
+                                  style: TextStyle(
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.bold,
+                                    color: Colors.white,
+                                  ),
+                                ),
                         ),
                       ),
                       const SizedBox(height: 20),
@@ -553,10 +700,45 @@ class _RegistrationPageState extends State<RegistrationPage> {
         validator: _validatePhone,
       ),
       _buildInputField(
-        label: 'LOCATION',
+        label: 'LOCATION *',
         hintText: 'City, State',
         icon: Icons.location_on_outlined,
         controller: locationController,
+        validator: (val) => _validateRequired(val, 'your location'),
+      ),
+      _buildInputField(
+        label: 'TOTAL EXPERIENCE *',
+        hintText: 'e.g. 3 Years, Fresher',
+        icon: Icons.work_outline,
+        controller: experienceController,
+        validator: (val) => _validateRequired(val, 'total experience'),
+      ),
+      _buildInputField(
+        label: 'EDUCATION *',
+        hintText: 'e.g. B.Tech in Computer Science',
+        icon: Icons.school_outlined,
+        controller: educationController,
+        validator: (val) => _validateRequired(val, 'your education'),
+      ),
+      _buildDobField(),
+      _buildDropdownField(
+        label: 'GENDER',
+        hintText: '-- Select Gender --',
+        icon: Icons.person_pin_outlined,
+        items: genders,
+        selectedValue: selectedGender,
+        onChanged: (value) {
+          if (value != null) {
+            setState(() => selectedGender = value);
+          }
+        },
+      ),
+      _buildInputField(
+        label: 'TECHNICAL SKILLS *',
+        hintText: 'e.g. React, Flutter, Dart, Python',
+        icon: Icons.code_outlined,
+        controller: skillsController,
+        validator: (val) => _validateRequired(val, 'technical skills'),
       ),
       _buildDateField(),
       _buildPasswordField(
@@ -990,11 +1172,12 @@ class _RegistrationPageState extends State<RegistrationPage> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _fieldLabel('REGISTRATION DATE'),
+        _fieldLabel('REGISTRATION DATE *'),
         const SizedBox(height: 6),
         TextFormField(
           controller: dateController,
           readOnly: true,
+          validator: (val) => _validateRequired(val, 'registration date'),
           onTap: () => _selectRegistrationDate(context),
           style: const TextStyle(
             fontSize: 14,
@@ -1003,6 +1186,35 @@ class _RegistrationPageState extends State<RegistrationPage> {
           decoration: _inputDecoration(
             hintText: 'dd-mm-yyyy',
             prefixIcon: Icons.calendar_today_outlined,
+            suffixIcon: Icon(
+              Icons.event,
+              size: 18,
+              color: Colors.grey.shade400,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildDobField() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _fieldLabel('DATE OF BIRTH *'),
+        const SizedBox(height: 6),
+        TextFormField(
+          controller: dobController,
+          readOnly: true,
+          validator: (val) => _validateRequired(val, 'date of birth'),
+          onTap: () => _selectDob(context),
+          style: const TextStyle(
+            fontSize: 14,
+            color: Colors.black87,
+          ),
+          decoration: _inputDecoration(
+            hintText: 'dd-mm-yyyy',
+            prefixIcon: Icons.cake_outlined,
             suffixIcon: Icon(
               Icons.event,
               size: 18,

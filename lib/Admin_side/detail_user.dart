@@ -1,50 +1,58 @@
 import 'package:flutter/material.dart';
 import 'package:job_portal/Admin_side/edit_user.dart';
 import '../references/reference.dart';
+import '../services/firestore_service.dart';
 
-class DetailUserPage extends StatelessWidget {
-final Map<String, dynamic> user;
+class DetailUserPage extends StatefulWidget {
+  final Map<String, dynamic> user;
 
-const DetailUserPage({
-super.key,
-required this.user,
-});
+  const DetailUserPage({
+    super.key,
+    required this.user,
+  });
 
-Color getStatusBackground(String status) {
-switch (status) {
-case 'Active':
-return const Color(0xFFDDF8E8);
-
-case 'Inactive':
-return const Color(0xFFFFDDDD);
-
-case 'Pending':
-return const Color(0xFFFFF1B8);
-
-default:
-return Colors.grey.shade200;
-}
+  @override
+  State<DetailUserPage> createState() => _DetailUserPageState();
 }
 
-Color getStatusTextColor(String status) {
-switch (status) {
-case 'Active':
-return const Color(0xFF1B9B54);
+class _DetailUserPageState extends State<DetailUserPage> {
+  late Map<String, dynamic> currentUser;
 
-case 'Inactive':
-return const Color(0xFFD93636);
+  @override
+  void initState() {
+    super.initState();
+    currentUser = Map<String, dynamic>.from(widget.user);
+  }
 
-case 'Pending':
-return const Color(0xFF9A7900);
+  Color getStatusBackground(String status) {
+    switch (status) {
+      case 'Active':
+        return const Color(0xFFDDF8E8);
+      case 'Inactive':
+        return const Color(0xFFFFDDDD);
+      case 'Pending':
+        return const Color(0xFFFFF1B8);
+      default:
+        return Colors.grey.shade200;
+    }
+  }
 
-default:
-return Colors.grey;
-}
-}
+  Color getStatusTextColor(String status) {
+    switch (status) {
+      case 'Active':
+        return const Color(0xFF1B9B54);
+      case 'Inactive':
+        return const Color(0xFFD93636);
+      case 'Pending':
+        return const Color(0xFF9A7900);
+      default:
+        return Colors.grey;
+    }
+  }
 
-@override
-Widget build(BuildContext context) {
-final String status = user['status'];
+  @override
+  Widget build(BuildContext context) {
+    final String status = currentUser['status']?.toString() ?? 'Active';
 
 return Scaffold(
 backgroundColor: backgroundColor,
@@ -124,7 +132,7 @@ shape: BoxShape.circle,
 ),
 child: Center(
 child: Text(
-user['initials'],
+currentUser['initials']?.toString() ?? 'U',
 style: TextStyle(
 color: textColor,
 fontSize: 16,
@@ -135,7 +143,7 @@ fontWeight: FontWeight.bold,
 ),
 const SizedBox(height: 10),
 Text(
-user['name'],
+currentUser['name']?.toString() ?? 'User',
 textAlign: TextAlign.center,
 style: TextStyle(
 fontSize: 14,
@@ -145,7 +153,7 @@ color: textColor,
 ),
 const SizedBox(height: 4),
 Text(
-'Registered ${user['role']} (${user['userId']})',
+'Registered ${currentUser['role'] ?? 'User'} (${currentUser['userId'] ?? 'USR-001'})',
 style: TextStyle(
 fontSize: 9,
 color: greyColor,
@@ -181,19 +189,19 @@ crossAxisAlignment: CrossAxisAlignment.start,
 children: [
 buildInfo(
 'EMAIL ADDRESS',
-user['email'],
+currentUser['email']?.toString() ?? 'Not specified',
 ),
 buildInfo(
 'PHONE NUMBER',
-user['phone'],
+currentUser['phone']?.toString() ?? 'Not specified',
 ),
 buildInfo(
 'LOCATION',
-user['location'],
+currentUser['location']?.toString() ?? 'Not specified',
 ),
 buildInfo(
 'JOINED DATE',
-user['joinedDate'],
+currentUser['joinedDate']?.toString() ?? 'Recent',
 last: true,
 ),
 ],
@@ -203,7 +211,7 @@ const SizedBox(height: 12),
 buildSection(
 title: 'Personal Bio',
 child: Text(
-user['bio'],
+(currentUser['bio']?.toString().isNotEmpty ?? false) ? currentUser['bio'].toString() : 'No bio available.',
 style: TextStyle(
 fontSize: 10,
 height: 1.5,
@@ -223,9 +231,15 @@ Navigator.push(
 context,
 MaterialPageRoute(
 builder: (context) =>
-EditUserPage(user: user),
+EditUserPage(user: currentUser),
 ),
-);
+).then((result) {
+  if (result is Map<String, dynamic> && mounted) {
+    setState(() {
+      currentUser = result;
+    });
+  }
+});
 },
 style: ElevatedButton.styleFrom(
 backgroundColor: primaryBlue,
@@ -380,7 +394,7 @@ color: textColor,
 }
 
 void showSuspendDialog(BuildContext context) {
-final bool inactive = user['status'] == 'Inactive';
+final bool inactive = (currentUser['status'] ?? 'Active') == 'Inactive';
 
 showDialog(
 context: context,
@@ -395,8 +409,8 @@ color: textColor,
 ),
 content: Text(
 inactive
-? 'Do you want to activate ${user['name']}?'
-    : 'Do you want to suspend ${user['name']}?',
+? 'Do you want to activate ${currentUser['name']}?'
+    : 'Do you want to suspend ${currentUser['name']}?',
 ),
 actions: [
 TextButton(
@@ -407,7 +421,27 @@ child: const Text('Cancel'),
 ),
 ElevatedButton(
 onPressed: () {
+final id = currentUser['id']?.toString() ?? currentUser['uid']?.toString();
+if (id != null && id.isNotEmpty) {
+FirestoreService().updateUserProfile(
+id,
+{'status': inactive ? 'Active' : 'Inactive'},
+);
+setState(() {
+  currentUser['status'] = inactive ? 'Active' : 'Inactive';
+});
+}
 Navigator.pop(context);
+ScaffoldMessenger.of(context).showSnackBar(
+SnackBar(
+content: Text(
+inactive
+? 'User activated successfully'
+: 'User suspended successfully',
+),
+behavior: SnackBarBehavior.floating,
+),
+);
 },
 style: ElevatedButton.styleFrom(
 backgroundColor:

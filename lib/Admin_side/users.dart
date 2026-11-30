@@ -1,5 +1,7 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import '../references/reference.dart';
+import '../services/firestore_service.dart';
 import 'admin_profile.dart';
 import 'detail_user.dart';
 import 'edit_user.dart';
@@ -16,73 +18,7 @@ class _UsersPageState extends State<UsersPage> {
 
   int selectedFilter = 0;
 
-  final List<Map<String, dynamic>> users = [
-    {
-      'initials': 'RS',
-      'name': 'Rahul Sharma',
-      'email': 'rahul@email.com',
-      'role': 'User',
-      'status': 'Active',
-      'userId': 'USR-001',
-      'phone': '+91 98765 43210',
-      'location': 'Mumbai, Maharashtra',
-      'joinedDate': 'January 15, 2024',
-      'bio':
-      'Rahul is a seasoned Full Stack Engineer based in Mumbai. He is actively seeking job opportunities in React, Node.js, and .NET web application development. Currently holds 4 completed application submissions.',
-    },
-    {
-      'initials': 'PS',
-      'name': 'Priya Sharma',
-      'email': 'priya@email.com',
-      'role': 'User',
-      'status': 'Active',
-      'userId': 'USR-002',
-      'phone': '+91 98765 12345',
-      'location': 'Ahmedabad, Gujarat',
-      'joinedDate': 'February 10, 2024',
-      'bio':
-      'Priya is a passionate software developer looking for opportunities in modern web and mobile application development.',
-    },
-    {
-      'initials': 'AK',
-      'name': 'Amit Kumar',
-      'email': 'amit@email.com',
-      'role': 'Employer',
-      'status': 'Active',
-      'userId': 'EMP-001',
-      'phone': '+91 99887 66554',
-      'location': 'Pune, Maharashtra',
-      'joinedDate': 'March 05, 2024',
-      'bio':
-      'Amit is an employer looking for talented developers and professionals for his organization.',
-    },
-    {
-      'initials': 'SG',
-      'name': 'Sneha Gupta',
-      'email': 'sneha@email.com',
-      'role': 'User',
-      'status': 'Inactive',
-      'userId': 'USR-003',
-      'phone': '+91 98765 99887',
-      'location': 'Delhi, India',
-      'joinedDate': 'April 18, 2024',
-      'bio':
-      'Sneha is a software professional with experience in frontend development and UI design.',
-    },
-    {
-      'initials': 'NV',
-      'name': 'Neha Verma',
-      'email': 'neha@email.com',
-      'role': 'Employer',
-      'status': 'Pending',
-      'userId': 'EMP-002',
-      'phone': '+91 98765 44321',
-      'location': 'Bangalore, Karnataka',
-      'joinedDate': 'May 22, 2024',
-      'bio':
-      'Neha recently registered as an employer and is waiting for account verification.',
-    },
-  ];
+  final List<Map<String, dynamic>> users = [];
 
   @override
   void dispose() {
@@ -252,22 +188,79 @@ class _UsersPageState extends State<UsersPage> {
           ),
           const SizedBox(height: 8),
           Expanded(
-            child: filteredUsers.isEmpty
-                ? Center(
-              child: Text(
-                'No users found',
-                style: TextStyle(
-                  color: greyColor,
-                  fontSize: 14,
-                ),
-              ),
-            )
-                : ListView.builder(
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              itemCount: filteredUsers.length,
-              itemBuilder: (context, index) {
-                final user = filteredUsers[index];
-                return buildUserCard(user);
+            child: StreamBuilder<List<Map<String, dynamic>>>(
+              stream: FirestoreService().streamAllUsers(),
+              builder: (context, snapshot) {
+                if (snapshot.connectionState == ConnectionState.waiting && !snapshot.hasData) {
+                  return const Center(child: CircularProgressIndicator());
+                }
+
+                final firestoreUsers = (snapshot.data ?? []).map((doc) {
+                  final name = doc['fullName']?.toString() ?? doc['name']?.toString() ?? 'User';
+                  final email = doc['email']?.toString() ?? '';
+                  final rawRole = (doc['role'] ?? 'user').toString().toLowerCase();
+                  final roleDisplay = rawRole == 'employer'
+                      ? 'Employer'
+                      : (rawRole == 'employee'
+                          ? 'Employee'
+                          : (rawRole == 'admin' ? 'Admin' : 'User'));
+                  final status = doc['status']?.toString() ?? 'Active';
+                  final phone = doc['phone']?.toString() ?? doc['mobile']?.toString() ?? '';
+                  final location = doc['location']?.toString() ?? '';
+                  final joinedDate = doc['registrationDate']?.toString() ?? 'Recent';
+                  final bio = doc['bio']?.toString() ?? doc['aboutMe']?.toString() ?? '';
+                  final words = name.trim().split(' ').where((w) => w.isNotEmpty).toList();
+                  final initials = words.isNotEmpty
+                      ? words.map((w) => w[0]).take(2).join('').toUpperCase()
+                      : 'U';
+
+                  return <String, dynamic>{
+                    'id': doc['id'] ?? doc['uid'] ?? '',
+                    'userId': doc['id'] ?? doc['uid'] ?? 'USR-001',
+                    'initials': initials,
+                    'name': name,
+                    'email': email,
+                    'role': roleDisplay,
+                    'status': status,
+                    'phone': phone,
+                    'location': location,
+                    'joinedDate': joinedDate,
+                    'bio': bio,
+                  };
+                }).toList();
+
+                final combined = firestoreUsers;
+
+                final String search = searchController.text.toLowerCase().trim();
+                final filtered = combined.where((user) {
+                  final matchesSearch = user['name'].toString().toLowerCase().contains(search) ||
+                      user['email'].toString().toLowerCase().contains(search);
+                  if (!matchesSearch) return false;
+                  if (selectedFilter == 1) return user['status'] == 'Active';
+                  if (selectedFilter == 2) return user['status'] == 'Inactive';
+                  return true;
+                }).toList();
+
+                if (filtered.isEmpty) {
+                  return Center(
+                    child: Text(
+                      'No users found',
+                      style: TextStyle(
+                        color: greyColor,
+                        fontSize: 14,
+                      ),
+                    ),
+                  );
+                }
+
+                return ListView.builder(
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  itemCount: filtered.length,
+                  itemBuilder: (context, index) {
+                    final user = filtered[index];
+                    return buildUserCard(user);
+                  },
+                );
               },
             ),
           ),
@@ -417,7 +410,9 @@ class _UsersPageState extends State<UsersPage> {
                       MaterialPageRoute(
                         builder: (context) => EditUserPage(user: user),
                       ),
-                    );
+                    ).then((_) {
+                      if (mounted) setState(() {});
+                    });
                   },
                   child: Icon(
                     Icons.edit_outlined,
@@ -468,6 +463,10 @@ class _UsersPageState extends State<UsersPage> {
                 backgroundColor: Colors.red,
               ),
               onPressed: () {
+                final id = user['id']?.toString();
+                if (id != null && id.isNotEmpty) {
+                  FirebaseFirestore.instance.collection('users').doc(id).delete();
+                }
                 setState(() {
                   users.remove(user);
                 });

@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import '../references/reference.dart';
 
 class EditJobPage extends StatefulWidget {
+  final String jobId;
   final String jobTitle;
   final String company;
   final String location;
@@ -16,6 +18,7 @@ class EditJobPage extends StatefulWidget {
 
   const EditJobPage({
     super.key,
+    this.jobId = '',
     this.jobTitle = 'Senior Software Engineer',
     this.company = 'TechSolutions Pvt. Ltd.',
     this.location = 'Bangalore, India (Hybrid)',
@@ -272,34 +275,58 @@ class _EditJobPageState extends State<EditJobPage> {
     }
   }
 
-  void updateJob() {
+  Future<void> updateJob() async {
     FocusScope.of(context).unfocus();
 
     if (!_formKey.currentState!.validate()) {
       return;
     }
 
-    final updatedJob = {
+    final reqList = requirementsController.text
+        .split(RegExp(r'[\n,]+'))
+        .map((s) => s.trim())
+        .where((s) => s.isNotEmpty)
+        .toList();
+
+    final salary = salaryMinController.text.trim().isNotEmpty && salaryMaxController.text.trim().isNotEmpty
+        ? "₹${salaryMinController.text.trim()} - ₹${salaryMaxController.text.trim()}"
+        : (salaryMinController.text.trim().isNotEmpty ? "₹${salaryMinController.text.trim()}" : "Competitive");
+
+    final updatedJob = <String, dynamic>{
       'title': titleController.text.trim(),
       'company': companyController.text.trim(),
       'location': locationController.text.trim(),
       'salaryMin': salaryMinController.text.trim(),
       'salaryMax': salaryMaxController.text.trim(),
-      'salaryPeriod': widget.salaryPeriod,
+      'salary': salary,
       'description': descriptionController.text.trim(),
-      'requirements': requirementsController.text.trim(),
+      'requirements': reqList,
       'qualifications': qualificationsController.text.trim(),
       'deadline': deadlineController.text.trim(),
       'status': selectedStatus,
+      'updatedAt': FieldValue.serverTimestamp(),
     };
 
-    debugPrint('Updated job: $updatedJob');
+    if (widget.jobId.isNotEmpty) {
+      try {
+        await FirebaseFirestore.instance.collection('jobs').doc(widget.jobId).update(updatedJob);
+      } catch (e) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Failed to update job: $e')),
+        );
+        return;
+      }
+    }
 
+    if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(
         content: Text('Job details updated successfully!'),
+        backgroundColor: Colors.green,
       ),
     );
+    Navigator.pop(context, true);
   }
 
   Widget buildHeader() {
@@ -429,7 +456,7 @@ class _EditJobPageState extends State<EditJobPage> {
                           Text('Job Status', style: labelStyle),
                           const SizedBox(height: 5),
                           DropdownButtonFormField<String>(
-                            value: selectedStatus,
+                            initialValue: selectedStatus,
                             isExpanded: true,
                             style: inputStyle,
                             decoration: inputDecoration(),

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../references/reference.dart';
+import '../services/firestore_service.dart';
 
 class EditEmployerPage extends StatefulWidget {
   final Map<String, dynamic> employer;
@@ -26,6 +27,7 @@ class _EditEmployerPageState extends State<EditEmployerPage> {
 
   late String _status;
   late String _logo;
+  bool _isLoading = false;
 
   @override
   void initState() {
@@ -138,52 +140,89 @@ class _EditEmployerPageState extends State<EditEmployerPage> {
   }
 
 
-  void _saveEmployer() {
+  Future<void> _saveEmployer() async {
     FocusScope.of(context).unfocus();
 
     if (!_formKey.currentState!.validate()) {
       return;
     }
 
+    setState(() => _isLoading = true);
+
     final companyName = _companyNameController.text.trim();
+    final contactPerson = _contactController.text.trim();
+    final email = _emailController.text.trim();
+    final phone = _phoneController.text.trim();
+    final location = _locationController.text.trim();
+    final companyType = _companyTypeController.text.trim();
+    final postedJobs = int.tryParse(_postedJobsController.text.trim()) ?? 0;
 
     String newLogo = _logo;
-
     if (companyName.isNotEmpty) {
-      final words = companyName.split(' ');
-
+      final words = companyName.split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();
       if (words.length >= 2) {
-        newLogo =
-            '${words[0][0]}${words[1][0]}'.toUpperCase();
+        newLogo = '${words[0][0]}${words[1][0]}'.toUpperCase();
       } else {
         newLogo = companyName[0].toUpperCase();
       }
     }
 
-    final updatedEmployer = Map<String, dynamic>.from(
-      widget.employer,
-    );
+    final id = (widget.employer['id'] ?? widget.employer['uid'] ?? '').toString();
 
-    updatedEmployer['name'] = companyName;
-    updatedEmployer['contact'] =
-        _contactController.text.trim();
-    updatedEmployer['email'] =
-        _emailController.text.trim();
-    updatedEmployer['phone'] =
-        _phoneController.text.trim();
-    updatedEmployer['location'] =
-        _locationController.text.trim();
-    updatedEmployer['companyType'] =
-        _companyTypeController.text.trim();
-    updatedEmployer['postedJobs'] =
-        int.parse(_postedJobsController.text.trim());
-    updatedEmployer['status'] = _status;
-    updatedEmployer['logo'] = newLogo;
+    try {
+      if (id.isNotEmpty) {
+        await FirestoreService().updateUserProfile(id, {
+          'companyName': companyName,
+          'fullName': companyName,
+          'contactPerson': contactPerson,
+          'email': email,
+          'phone': phone,
+          'mobile': phone,
+          'location': location,
+          'industry': companyType,
+          'companyType': companyType,
+          'postedJobs': postedJobs,
+          'status': _status,
+          'logo': newLogo,
+        });
+      }
 
-    Navigator.pop(
-      context,
-      updatedEmployer,
-    );
+      if (!mounted) return;
+      setState(() => _isLoading = false);
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Employer updated successfully!'),
+          backgroundColor: Colors.green,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+
+      final updatedEmployer = Map<String, dynamic>.from(widget.employer);
+      updatedEmployer['name'] = companyName;
+      updatedEmployer['companyName'] = companyName;
+      updatedEmployer['contact'] = contactPerson;
+      updatedEmployer['contactPerson'] = contactPerson;
+      updatedEmployer['email'] = email;
+      updatedEmployer['phone'] = phone;
+      updatedEmployer['location'] = location;
+      updatedEmployer['companyType'] = companyType;
+      updatedEmployer['postedJobs'] = postedJobs;
+      updatedEmployer['status'] = _status;
+      updatedEmployer['logo'] = newLogo;
+
+      Navigator.pop(context, updatedEmployer);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _isLoading = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Failed to update employer: $e'),
+          backgroundColor: Colors.red,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    }
   }
 
 
@@ -665,7 +704,7 @@ class _EditEmployerPageState extends State<EditEmployerPage> {
           child: SizedBox(
             height: 42,
             child: ElevatedButton(
-              onPressed: _saveEmployer,
+              onPressed: _isLoading ? null : _saveEmployer,
               style: ElevatedButton.styleFrom(
                 backgroundColor: blueColor,
                 foregroundColor: Colors.white,
@@ -675,13 +714,22 @@ class _EditEmployerPageState extends State<EditEmployerPage> {
                   BorderRadius.circular(6),
                 ),
               ),
-              child: const Text(
-                'Save Changes',
-                style: TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
+              child: _isLoading
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: Colors.white,
+                      ),
+                    )
+                  : const Text(
+                      'Save Changes',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
             ),
           ),
         ),

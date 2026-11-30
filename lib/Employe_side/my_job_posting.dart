@@ -1,6 +1,10 @@
+import 'dart:async';
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:job_portal/Employe_side/profile.dart';
 import '../references/reference.dart';
+import '../services/firestore_service.dart';
 import 'edit_job.dart';
 import 'homepage.dart';
 
@@ -12,41 +16,44 @@ class MyJobPostingsPage extends StatefulWidget {
 }
 
 class _MyJobPostingsPageState extends State<MyJobPostingsPage> {
-
   String selectedFilter = "All";
+  StreamSubscription? _jobsSub;
+  StreamSubscription<User?>? _authSub;
+  List<Map<String, dynamic>> _firestoreJobs = [];
 
+  List<Map<String, dynamic>> get jobs => _firestoreJobs;
 
-  final List<Map<String, dynamic>> jobs = [
-    {
-      "title": "Senior React Developer",
-      "location": "Mumbai",
-      "salary": "₹10-18 LPA",
-      "applications": "24 Applications",
-      "status": "Active",
-    },
-    {
-      "title": "UI/UX Designer",
-      "location": "Bangalore",
-      "salary": "₹8-14 LPA",
-      "applications": "18 Applications",
-      "status": "Active",
-    },
-    {
-      "title": "Data Analyst",
-      "location": "Pune",
-      "salary": "₹6-10 LPA",
-      "applications": "12 Applications",
-      "status": "Closed",
-    },
-    {
-      "title": "Backend Developer",
-      "location": "Remote",
-      "salary": "₹12-20 LPA",
-      "applications": "31 Applications",
-      "status": "Draft",
-    },
-  ];
+  @override
+  void initState() {
+    super.initState();
+    _initJobStream();
+    _authSub = FirebaseAuth.instance.userChanges().listen((user) {
+      if (user != null && mounted) {
+        _initJobStream(user.uid);
+      }
+    });
+  }
 
+  void _initJobStream([String? uid]) {
+    final currentUid = uid ?? FirebaseAuth.instance.currentUser?.uid;
+    if (currentUid != null) {
+      _jobsSub?.cancel();
+      _jobsSub = FirestoreService().streamEmployerJobs(currentUid).listen((remoteJobs) {
+        if (mounted) {
+          setState(() {
+            _firestoreJobs = remoteJobs;
+          });
+        }
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _authSub?.cancel();
+    _jobsSub?.cancel();
+    super.dispose();
+  }
 
   int getCount(String filter) {
     if (filter == "All") {
@@ -54,10 +61,10 @@ class _MyJobPostingsPageState extends State<MyJobPostingsPage> {
     }
 
     return jobs.where((job) {
-      return job["status"] == filter;
+      return (job["status"] ?? "Active").toString().toLowerCase() ==
+          filter.toLowerCase();
     }).length;
   }
-
 
   List<Map<String, dynamic>> get filteredJobs {
     if (selectedFilter == "All") {
@@ -65,7 +72,8 @@ class _MyJobPostingsPageState extends State<MyJobPostingsPage> {
     }
 
     return jobs.where((job) {
-      return job["status"] == selectedFilter;
+      return (job["status"] ?? "Active").toString().toLowerCase() ==
+          selectedFilter.toLowerCase();
     }).toList();
   }
 
@@ -263,11 +271,15 @@ class _MyJobPostingsPageState extends State<MyJobPostingsPage> {
   Widget buildJobCard(
       Map<String, dynamic> job,
       ) {
-    final String title = job["title"];
-    final String location = job["location"];
-    final String salary = job["salary"];
-    final String applications = job["applications"];
-    final String status = job["status"];
+    final String title = (job["title"] ?? "Untitled Job").toString();
+    final String location = (job["location"] ?? "Not specified").toString();
+    final String salary = (job["salary"] ?? "Competitive").toString();
+    final dynamic rawApps = job["applications"] ?? job["applicants"] ?? 0;
+    final String applications = rawApps is String && rawApps.contains("Application")
+        ? rawApps
+        : "$rawApps Applications";
+    final String status = (job["status"] ?? "Active").toString();
+    final String jobId = (job["id"] ?? "").toString();
 
     return Container(
       width: double.infinity,
@@ -283,7 +295,7 @@ class _MyJobPostingsPageState extends State<MyJobPostingsPage> {
         ),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.025),
+            color: Colors.black.withValues(alpha: 0.025),
             blurRadius: 3,
             offset: const Offset(0, 1),
           ),
@@ -410,7 +422,33 @@ class _MyJobPostingsPageState extends State<MyJobPostingsPage> {
                 Expanded(
                   child: InkWell(
                     onTap: () {
-                      EditJobPage();
+                      String reqsString = '';
+                      if (job['requirements'] is List) {
+                        reqsString = (job['requirements'] as List).join(', ');
+                      } else if (job['requirements'] != null) {
+                        reqsString = job['requirements'].toString();
+                      }
+
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (context) => EditJobPage(
+                            jobId: jobId,
+                            jobTitle: title,
+                            company: (job["company"] ?? "").toString(),
+                            location: location,
+                            salaryMin: (job["salaryMin"] ?? "").toString(),
+                            salaryMax: (job["salaryMax"] ?? "").toString(),
+                            category: (job["category"] ?? "IT & Software").toString(),
+                            jobType: (job["type"] ?? job["jobType"] ?? "Full-time").toString(),
+                            description: (job["description"] ?? "").toString(),
+                            requirements: reqsString,
+                            qualifications: (job["qualifications"] ?? "").toString(),
+                            deadline: (job["deadline"] ?? "").toString(),
+                            status: status,
+                          ),
+                        ),
+                      );
                     },
                     child: Row(
                       mainAxisAlignment:
@@ -442,7 +480,11 @@ class _MyJobPostingsPageState extends State<MyJobPostingsPage> {
                 Expanded(
                   child: InkWell(
                     onTap: () {
-                      deactivateJob(job);
+                      if (status == "Active") {
+                        deactivateJob(job);
+                      } else {
+                        deleteJob(job);
+                      }
                     },
                     child: Row(
                       mainAxisAlignment:
@@ -450,7 +492,7 @@ class _MyJobPostingsPageState extends State<MyJobPostingsPage> {
                       children: [
                         Icon(
                           status == "Active"
-                              ? Icons.delete_outline
+                              ? Icons.power_settings_new
                               : Icons.delete_outline,
                           size: 16,
                           color: const Color(0xFFD62828),
@@ -496,8 +538,8 @@ class _MyJobPostingsPageState extends State<MyJobPostingsPage> {
   }
 
 
-  void deactivateJob(Map<String, dynamic> job) {
-    showDialog(
+  Future<void> deactivateJob(Map<String, dynamic> job) async {
+    final confirm = await showDialog<bool>(
       context: context,
       builder: (context) {
         return AlertDialog(
@@ -506,14 +548,13 @@ class _MyJobPostingsPageState extends State<MyJobPostingsPage> {
           ),
 
           content: Text(
-            "Are you sure you want to deactivate "
-                "${job["title"]}?",
+            "Are you sure you want to deactivate \"${job["title"] ?? "this job"}\"?",
           ),
 
           actions: [
             TextButton(
               onPressed: () {
-                Navigator.pop(context);
+                Navigator.pop(context, false);
               },
               child: Text(
                 "Cancel",
@@ -525,20 +566,7 @@ class _MyJobPostingsPageState extends State<MyJobPostingsPage> {
 
             TextButton(
               onPressed: () {
-                Navigator.pop(context);
-
-                setState(() {
-                  job["status"] = "Closed";
-                });
-
-                ScaffoldMessenger.of(context)
-                    .showSnackBar(
-                  const SnackBar(
-                    content: Text(
-                      "Job deactivated successfully",
-                    ),
-                  ),
-                );
+                Navigator.pop(context, true);
               },
               child: const Text(
                 "Deactivate",
@@ -551,6 +579,111 @@ class _MyJobPostingsPageState extends State<MyJobPostingsPage> {
         );
       },
     );
+
+    if (confirm == true && mounted) {
+      final jobId = job['id']?.toString();
+      if (jobId != null && jobId.isNotEmpty) {
+        try {
+          await FirebaseFirestore.instance.collection('jobs').doc(jobId).update({
+            'status': 'Closed',
+            'updatedAt': FieldValue.serverTimestamp(),
+          });
+          if (!mounted) return;
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text("Job deactivated successfully"),
+              backgroundColor: Colors.green,
+            ),
+          );
+        } catch (e) {
+          if (!mounted) return;
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text("Failed to deactivate job: $e"),
+              backgroundColor: Colors.red,
+            ),
+          );
+        }
+      } else {
+        setState(() {
+          job["status"] = "Closed";
+        });
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              "Job deactivated successfully",
+            ),
+          ),
+        );
+      }
+    }
+  }
+
+  Future<void> deleteJob(Map<String, dynamic> job) async {
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (context) {
+        return AlertDialog(
+          title: const Text(
+            "Delete Job",
+          ),
+
+          content: Text(
+            "Are you sure you want to permanently delete \"${job["title"] ?? "this job"}\"?",
+          ),
+
+          actions: [
+            TextButton(
+              onPressed: () {
+                Navigator.pop(context, false);
+              },
+              child: Text(
+                "Cancel",
+                style: TextStyle(
+                  color: greyColor,
+                ),
+              ),
+            ),
+
+            TextButton(
+              onPressed: () {
+                Navigator.pop(context, true);
+              },
+              child: const Text(
+                "Delete",
+                style: TextStyle(
+                  color: Color(0xFFD62828),
+                ),
+              ),
+            ),
+          ],
+        );
+      },
+    );
+
+    if (confirm == true && mounted) {
+      final jobId = job['id']?.toString();
+      if (jobId != null && jobId.isNotEmpty) {
+        try {
+          await FirebaseFirestore.instance.collection('jobs').doc(jobId).delete();
+          if (!mounted) return;
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text("Job deleted successfully"),
+              backgroundColor: Colors.green,
+            ),
+          );
+        } catch (e) {
+          if (!mounted) return;
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text("Failed to delete job: $e"),
+              backgroundColor: Colors.red,
+            ),
+          );
+        }
+      }
+    }
   }
 
 

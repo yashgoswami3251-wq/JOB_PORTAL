@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 
 import '../User_side/login.dart';
 import '../references/reference.dart';
+import '../services/auth_service.dart';
 import 'edit_profile.dart';
 
 class MyProfilePage extends StatelessWidget {
@@ -35,14 +36,17 @@ class MyProfilePage extends StatelessWidget {
             ),
           ),
           ElevatedButton(
-            onPressed: () {
-              Navigator.pushAndRemoveUntil(
-                context,
-                MaterialPageRoute(
-                  builder: (context) => const LoginPage(),
-                ),
-                    (route) => false,
-              );
+            onPressed: () async {
+              await AuthService().signOut();
+              if (context.mounted) {
+                Navigator.pushAndRemoveUntil(
+                  context,
+                  MaterialPageRoute(
+                    builder: (context) => const LoginPage(),
+                  ),
+                  (route) => false,
+                );
+              }
             },
             style: ElevatedButton.styleFrom(
               backgroundColor: redColor,

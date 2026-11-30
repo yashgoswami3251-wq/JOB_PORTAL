@@ -1,8 +1,10 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import '../references/reference.dart';
 
 class EditApplicationPage extends StatefulWidget {
-  const EditApplicationPage({super.key});
+  final Map<String, dynamic>? appData;
+  const EditApplicationPage({super.key, this.appData});
 
   @override
   State<EditApplicationPage> createState() =>
@@ -11,13 +13,14 @@ class EditApplicationPage extends StatefulWidget {
 
 class _EditApplicationPageState extends State<EditApplicationPage> {
   final _formKey = GlobalKey<FormState>();
+  bool _isLoading = false;
 
-  String applicantName = "Amit Patel";
-  String initials = "AP";
-  String role = "Senior React Developer";
-  String status = "Pending";
-  String appliedDate = "Jan 24, 2024";
-  String notes = "Strong experience in React and state management.";
+  late String applicantName;
+  late String initials;
+  late String role;
+  late String status;
+  late String appliedDate;
+  late String notes;
 
   late final TextEditingController nameController;
   late final TextEditingController roleController;
@@ -34,6 +37,21 @@ class _EditApplicationPageState extends State<EditApplicationPage> {
   @override
   void initState() {
     super.initState();
+    final data = widget.appData ?? {};
+    applicantName = data['name'] ?? data['fullName'] ?? '';
+    role = data['role'] ?? data['jobTitle'] ?? data['title'] ?? '';
+    status = data['status'] ?? 'Pending';
+    appliedDate = data['date'] ?? data['appliedDate'] ?? '';
+    notes = data['notes'] ?? '';
+
+    if (applicantName.isNotEmpty) {
+      final parts = applicantName.trim().split(RegExp(r'\s+'));
+      initials = parts.length > 1
+          ? '${parts[0][0]}${parts[1][0]}'.toUpperCase()
+          : applicantName.substring(0, applicantName.length > 2 ? 2 : applicantName.length).toUpperCase();
+    } else {
+      initials = 'NA';
+    }
 
     nameController = TextEditingController(text: applicantName);
     roleController = TextEditingController(text: role);
@@ -132,31 +150,68 @@ class _EditApplicationPageState extends State<EditApplicationPage> {
     return null;
   }
 
-  void _saveApplication() {
+  Future<void> _saveApplication() async {
     if (!_formKey.currentState!.validate()) {
       return;
     }
 
+    setState(() => _isLoading = true);
+
     final name = nameController.text.trim();
     final names = name.split(RegExp(r'\s+'));
+    final roleText = roleController.text.trim();
+    final dateText = dateController.text.trim();
+    final notesText = notesController.text.trim();
+    final appId = widget.appData?['id']?.toString() ?? '';
 
-    setState(() {
-      applicantName = name;
-      role = roleController.text.trim();
-      appliedDate = dateController.text.trim();
-      notes = notesController.text.trim();
+    try {
+      if (appId.isNotEmpty) {
+        await FirebaseFirestore.instance.collection('applications').doc(appId).update({
+          'fullName': name,
+          'applicantName': name,
+          'role': roleText,
+          'title': roleText,
+          'jobTitle': roleText,
+          'status': status,
+          'date': dateText,
+          'appliedDate': dateText,
+          'notes': notesText,
+          'updatedAt': FieldValue.serverTimestamp(),
+        });
+      }
 
-      initials = names.length >= 2
-          ? '${names.first[0]}${names[1][0]}'.toUpperCase()
-          : names.first[0].toUpperCase();
-    });
+      if (!mounted) return;
+      setState(() {
+        applicantName = name;
+        role = roleText;
+        appliedDate = dateText;
+        notes = notesText;
+        initials = names.length >= 2
+            ? '${names.first[0]}${names[1][0]}'.toUpperCase()
+            : names.first[0].toUpperCase();
+        _isLoading = false;
+      });
 
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text('Application updated successfully!'),
-        backgroundColor: avatarColor,
-      ),
-    );
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Application updated successfully!'),
+          backgroundColor: Colors.green,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+
+      Navigator.pop(context, true);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _isLoading = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Failed to update application: $e'),
+          backgroundColor: Colors.red,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    }
   }
 
   Future<void> _deleteApplication() async {
@@ -191,6 +246,31 @@ class _EditApplicationPageState extends State<EditApplicationPage> {
     );
 
     if (!mounted || confirmed != true) return;
+
+    final appId = widget.appData?['id']?.toString() ?? '';
+    if (appId.isNotEmpty) {
+      try {
+        await FirebaseFirestore.instance.collection('applications').doc(appId).delete();
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Application deleted successfully'),
+            backgroundColor: Colors.green,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      } catch (e) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Failed to delete application: $e'),
+            backgroundColor: Colors.red,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+        return;
+      }
+    }
 
     Navigator.pop(context, true);
   }
@@ -482,14 +562,20 @@ class _EditApplicationPageState extends State<EditApplicationPage> {
                           borderRadius: BorderRadius.circular(12),
                         ),
                       ),
-                      onPressed: _saveApplication,
-                      child: const Text(
-                        'Save Changes',
-                        style: TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
+                      onPressed: _isLoading ? null : _saveApplication,
+                      child: _isLoading
+                          ? const SizedBox(
+                              height: 20,
+                              width: 20,
+                              child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
+                            )
+                          : const Text(
+                              'Save Changes',
+                              style: TextStyle(
+                                fontSize: 15,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
                     ),
                   ),
                   const SizedBox(width: 12),

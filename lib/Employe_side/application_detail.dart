@@ -65,7 +65,7 @@ class _ApplicationDetailsPageState
             ),
           ),
           content: const Text(
-            "Do you want to schedule an interview with Rahul Verma?",
+            "Do you want to schedule an interview with this candidate?",
           ),
           actions: [
             TextButton(
@@ -277,7 +277,7 @@ class _ApplicationDetailsPageState
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      "Rahul Verma",
+                      "Candidate",
                       style: TextStyle(
                         color: navyColor,
                         fontSize: 15,
@@ -317,7 +317,7 @@ class _ApplicationDetailsPageState
           const SizedBox(height: 12),
           Row(
             children: [
-              infoItem("Email", "rahul.v@email.com"),
+              infoItem("Email", "Not specified"),
               infoItem("Phone", "+91 98765 43210"),
             ],
           ),
@@ -405,7 +405,7 @@ class _ApplicationDetailsPageState
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  "Rahul_Verma_Resume.pdf",
+                  "Resume.pdf",
                   style: TextStyle(
                     color: navyColor,
                     fontSize: 11,

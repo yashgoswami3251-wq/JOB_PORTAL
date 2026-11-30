@@ -1,7 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:job_portal/User_side/home_page.dart';
-import 'package:job_portal/User_side/login.dart' hide borderColor;
+import 'package:job_portal/User_side/login.dart';
 import '../references/reference.dart';
+import '../services/auth_service.dart';
 import 'edit_profile.dart';
 
 class SettingsPage extends StatefulWidget {
@@ -412,10 +413,16 @@ class _SettingsPageState extends State<SettingsPage> {
             ),
 
             TextButton(
-              onPressed: () {
-                Navigator.push(context, MaterialPageRoute(builder: (context)=>MyApp()));
+              onPressed: () async {
+                await AuthService().signOut();
+                if (context.mounted) {
+                  Navigator.pushAndRemoveUntil(
+                    context,
+                    MaterialPageRoute(builder: (context) => const LoginPage()),
+                    (route) => false,
+                  );
+                }
               },
-
               child: const Text(
                 "Logout",
                 style: TextStyle(

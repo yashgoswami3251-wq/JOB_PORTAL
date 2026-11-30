@@ -1,6 +1,8 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:job_portal/Admin_side/jobs_edit.dart';
 import '../references/reference.dart';
+import '../services/firestore_service.dart';
 import 'admin_profile.dart';
 import 'job_detail.dart';
 
@@ -14,102 +16,6 @@ class JobsPage extends StatefulWidget {
 class _JobsPageState extends State<JobsPage> {
   final TextEditingController _searchController = TextEditingController();
   String _selectedFilter = 'All';
-
-  final List<Map<String, dynamic>> _jobs = [
-    {
-      'title': 'Senior Software Engineer',
-      'company': 'TechSolutions Pvt Ltd',
-      'location': 'Mumbai',
-      'salary': '₹12–18 LPA',
-      'posted': 'Jan 24, 2024',
-      'applicants': 23,
-      'status': 'Active',
-      'type': 'Full Time',
-      'workplace': 'Bangalore, India (Hybrid)',
-      'package': '₹8,00,000 – ₹15,00,000 / year',
-      'description':
-      'We are looking for an experienced engineer to build secure, scalable backend architectures and robust APIs. You will work on microservices, serverless components, and drive optimal engineering standards.',
-      'requirements': [
-        '3+ years building production Node.js or C# backend services.',
-        'In-depth knowledge of database schemas (SQL / NoSQL).',
-        'Familiarity with cloud infrastructure (AWS or Azure preferred).',
-      ],
-    },
-    {
-      'title': 'UI/UX Designer',
-      'company': 'InnoTech Industries',
-      'location': 'Bangalore',
-      'salary': '₹8–12 LPA',
-      'posted': 'Jan 23, 2024',
-      'applicants': 14,
-      'status': 'Active',
-      'type': 'Full Time',
-      'workplace': 'Bangalore, India (On-site)',
-      'package': '₹8,00,000 – ₹12,00,000 / year',
-      'description':
-      'We are looking for a creative UI/UX Designer to design simple, accessible, and engaging digital experiences. You will collaborate with product managers and developers.',
-      'requirements': [
-        'Experience with Figma or similar design tools.',
-        'Understanding of user research and wireframing.',
-        'A portfolio showing web or mobile app designs.',
-      ],
-    },
-    {
-      'title': 'Data Analyst',
-      'company': 'DataCorp',
-      'location': 'Pune',
-      'salary': '₹6–10 LPA',
-      'posted': 'Jan 20, 2024',
-      'applicants': 9,
-      'status': 'Closed',
-      'type': 'Full Time',
-      'workplace': 'Pune, India (On-site)',
-      'package': '₹6,00,000 – ₹10,00,000 / year',
-      'description':
-      'Analyze business data, build reports, and communicate insights that help teams make informed decisions.',
-      'requirements': [
-        'Good SQL and spreadsheet skills.',
-        'Knowledge of Power BI, Tableau, or similar tools.',
-        'Strong analytical and communication skills.',
-      ],
-    },
-    {
-      'title': 'Frontend Developer',
-      'company': 'BrightWeb Solutions',
-      'location': 'Ahmedabad',
-      'salary': '₹5–8 LPA',
-      'posted': 'Jan 18, 2024',
-      'applicants': 18,
-      'status': 'Pending',
-      'type': 'Full Time',
-      'workplace': 'Ahmedabad, India (Hybrid)',
-      'package': '₹5,00,000 – ₹8,00,000 / year',
-      'description':
-      'Build responsive web interfaces and work closely with the design and backend teams to deliver high-quality products.',
-      'requirements': [
-        'Good knowledge of HTML, CSS, and JavaScript.',
-        'Experience with responsive layouts.',
-        'Familiarity with Git and REST APIs.',
-      ],
-    },
-  ];
-
-  List<Map<String, dynamic>> get _filteredJobs {
-    final query = _searchController.text.trim().toLowerCase();
-
-    return _jobs.where((job) {
-      final matchesQuery = query.isEmpty ||
-          job['title'].toString().toLowerCase().contains(query) ||
-          job['company'].toString().toLowerCase().contains(query) ||
-          job['location'].toString().toLowerCase().contains(query);
-
-      final matchesFilter = _selectedFilter == 'All' ||
-          job['status'].toString().toLowerCase() ==
-              _selectedFilter.toLowerCase();
-
-      return matchesQuery && matchesFilter;
-    }).toList();
-  }
 
   @override
   void dispose() {
@@ -150,6 +56,55 @@ class _JobsPageState extends State<JobsPage> {
         setState(() {});
       }
     });
+  }
+
+  Future<void> _confirmDelete(Map<String, dynamic> job) async {
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Delete job?'),
+        content: Text(
+          'Are you sure you want to remove "${job['title']}"?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text(
+              'Delete',
+              style: TextStyle(color: Colors.red),
+            ),
+          ),
+        ],
+      ),
+    );
+
+    if (confirm == true && mounted) {
+      final jobId = job['id']?.toString();
+      if (jobId != null && jobId.isNotEmpty) {
+        try {
+          await FirebaseFirestore.instance.collection('jobs').doc(jobId).delete();
+          if (!mounted) return;
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Job deleted from Firestore'),
+              backgroundColor: Colors.green,
+            ),
+          );
+        } catch (e) {
+          if (!mounted) return;
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text('Failed to delete job: $e'),
+              backgroundColor: Colors.red,
+            ),
+          );
+        }
+      }
+    }
   }
 
   @override
@@ -246,27 +201,27 @@ class _JobsPageState extends State<JobsPage> {
                 ),
                 isDense: true,
                 border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(7),
+                  borderRadius: BorderRadius.circular(8),
                   borderSide: BorderSide(color: borderColor),
                 ),
                 enabledBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(7),
+                  borderRadius: BorderRadius.circular(8),
                   borderSide: BorderSide(color: borderColor),
                 ),
                 focusedBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(7),
-                  borderSide: BorderSide(color: blueColor),
+                  borderRadius: BorderRadius.circular(8),
+                  borderSide: BorderSide(color: blueColor, width: 1.2),
                 ),
               ),
             ),
           ),
           SizedBox(
-            height: 31,
+            height: 32,
             child: ListView.separated(
               padding: const EdgeInsets.symmetric(horizontal: 14),
               scrollDirection: Axis.horizontal,
               itemCount: filters.length,
-              separatorBuilder: (_, __) => const SizedBox(width: 6),
+              separatorBuilder: (_, _) => const SizedBox(width: 8),
               itemBuilder: (context, index) {
                 final filter = filters[index];
                 final selected = _selectedFilter == filter;
@@ -274,6 +229,7 @@ class _JobsPageState extends State<JobsPage> {
                 return ChoiceChip(
                   label: Text(filter),
                   selected: selected,
+                  showCheckmark: false,
                   onSelected: (_) {
                     setState(() {
                       _selectedFilter = filter;
@@ -302,38 +258,88 @@ class _JobsPageState extends State<JobsPage> {
           ),
           const SizedBox(height: 8),
           Expanded(
-            child: _filteredJobs.isEmpty
-                ? Center(
-              child: Text(
-                'No jobs found',
-                style: TextStyle(
-                  color: greyColor,
-                  fontSize: 13,
-                ),
-              ),
-            )
-                : ListView.separated(
-              padding: const EdgeInsets.fromLTRB(14, 0, 14, 16),
-              itemCount: _filteredJobs.length,
-              separatorBuilder: (_, __) =>
-              const SizedBox(height: 9),
-              itemBuilder: (context, index) {
-                final job = _filteredJobs[index];
+            child: StreamBuilder<List<Map<String, dynamic>>>(
+              stream: FirestoreService().streamAllJobs(),
+              builder: (context, snapshot) {
+                final remoteJobs = snapshot.data ?? [];
+                final allJobs = remoteJobs;
 
-                return _JobCard(
-                  job: job,
-                  statusBackground:
-                  _statusBackground(job['status']),
-                  statusForeground:
-                  _statusForeground(job['status']),
-                  onTap: () => _openDetails(job),
-                  onDelete: () => _confirmDelete(job),
-                  onEdit: () {
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (context) => EditJobPage(),
+                final query = _searchController.text.trim().toLowerCase();
+                final filteredJobs = allJobs.where((job) {
+                  final title = (job['title'] ?? '').toString().toLowerCase();
+                  final company = (job['company'] ?? '').toString().toLowerCase();
+                  final location = (job['location'] ?? '').toString().toLowerCase();
+
+                  final matchesQuery = query.isEmpty ||
+                      title.contains(query) ||
+                      company.contains(query) ||
+                      location.contains(query);
+
+                  final jobStatus = (job['status'] ?? 'Active').toString().toLowerCase();
+                  final matchesFilter = _selectedFilter == 'All' ||
+                      jobStatus == _selectedFilter.toLowerCase();
+
+                  return matchesQuery && matchesFilter;
+                }).toList();
+
+                if (snapshot.connectionState == ConnectionState.waiting && remoteJobs.isEmpty) {
+                  return const Center(child: CircularProgressIndicator());
+                }
+
+                if (filteredJobs.isEmpty) {
+                  return Center(
+                    child: Text(
+                      'No jobs found',
+                      style: TextStyle(
+                        color: greyColor,
+                        fontSize: 13,
                       ),
+                    ),
+                  );
+                }
+
+                return ListView.separated(
+                  padding: const EdgeInsets.fromLTRB(14, 0, 14, 16),
+                  itemCount: filteredJobs.length,
+                  separatorBuilder: (_, _) => const SizedBox(height: 9),
+                  itemBuilder: (context, index) {
+                    final job = filteredJobs[index];
+                    final statusStr = (job['status'] ?? 'Active').toString();
+
+                    return _JobCard(
+                      job: job,
+                      statusBackground: _statusBackground(statusStr),
+                      statusForeground: _statusForeground(statusStr),
+                      onTap: () => _openDetails(job),
+                      onDelete: () => _confirmDelete(job),
+                      onEdit: () {
+                        String reqsString = '';
+                        if (job['requirements'] is List) {
+                          reqsString = (job['requirements'] as List).join('\n');
+                        } else if (job['requirements'] != null) {
+                          reqsString = job['requirements'].toString();
+                        }
+
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (context) => EditJobPage(
+                              jobId: job['id']?.toString() ?? '',
+                              jobTitle: job['title']?.toString() ?? '',
+                              company: job['company']?.toString() ?? '',
+                              location: job['location']?.toString() ?? '',
+                              salaryMin: job['salaryMin']?.toString() ?? '',
+                              salaryMax: job['salaryMax']?.toString() ?? '',
+                              salaryPeriod: job['salaryPeriod']?.toString() ?? 'year',
+                              description: job['description']?.toString() ?? '',
+                              requirements: reqsString,
+                              qualifications: job['qualifications']?.toString() ?? '',
+                              deadline: job['deadline']?.toString() ?? '',
+                              status: statusStr,
+                            ),
+                          ),
+                        );
+                      },
                     );
                   },
                 );
@@ -343,43 +349,6 @@ class _JobsPageState extends State<JobsPage> {
         ],
       ),
     );
-  }
-
-  Future<void> _confirmDelete(Map<String, dynamic> job) async {
-    final confirm = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Delete job?'),
-        content: Text(
-          'Are you sure you want to remove "${job['title']}"?',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, false),
-            child: const Text('Cancel'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, true),
-            child: const Text(
-              'Delete',
-              style: TextStyle(color: Colors.red),
-            ),
-          ),
-        ],
-      ),
-    );
-
-    if (confirm == true && mounted) {
-      setState(() {
-        _jobs.remove(job);
-      });
-
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Job removed from this demo list'),
-        ),
-      );
-    }
   }
 }
 
@@ -402,6 +371,14 @@ class _JobCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final title = (job['title'] ?? 'Untitled Job').toString();
+    final company = (job['company'] ?? 'Company').toString();
+    final status = (job['status'] ?? 'Active').toString();
+    final location = (job['location'] ?? 'Not specified').toString();
+    final salary = (job['salary'] ?? 'Competitive').toString();
+    final posted = (job['postedDate'] ?? job['posted'] ?? 'Recent').toString();
+    final apps = (job['applicants'] ?? job['applicationsCount'] ?? 0).toString();
+
     return Material(
       color: Colors.white,
       borderRadius: BorderRadius.circular(8),
@@ -425,7 +402,7 @@ class _JobCard extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          job['title'].toString(),
+                          title,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
@@ -436,7 +413,7 @@ class _JobCard extends StatelessWidget {
                         ),
                         const SizedBox(height: 2),
                         Text(
-                          job['company'].toString(),
+                          company,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
@@ -458,7 +435,7 @@ class _JobCard extends StatelessWidget {
                       borderRadius: BorderRadius.circular(3),
                     ),
                     child: Text(
-                      job['status'].toString(),
+                      status,
                       style: TextStyle(
                         color: statusForeground,
                         fontSize: 9,
@@ -476,12 +453,12 @@ class _JobCard extends StatelessWidget {
                   Expanded(
                     child: _InfoText(
                       label: 'Location: ',
-                      value: job['location'].toString(),
+                      value: location,
                     ),
                   ),
                   _InfoText(
                     label: 'Salary: ',
-                    value: job['salary'].toString(),
+                    value: salary,
                     alignEnd: true,
                   ),
                 ],
@@ -492,11 +469,11 @@ class _JobCard extends StatelessWidget {
                   Expanded(
                     child: _InfoText(
                       label: 'Posted: ',
-                      value: job['posted'].toString(),
+                      value: posted,
                     ),
                   ),
                   Text(
-                    '${job['applicants']} apps',
+                    '$apps apps',
                     style: TextStyle(
                       color: blueColor,
                       fontSize: 9,

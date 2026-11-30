@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:job_portal/User_side/login.dart';
 
-import '../User_side/edit_profile.dart';
 import '../references/reference.dart';
+import '../services/auth_service.dart';
+import '../services/firestore_service.dart';
+import 'edit_profile.dart';
 import 'homepage.dart';
 
 class CompanyProfilePage extends StatelessWidget {
@@ -39,8 +41,15 @@ class CompanyProfilePage extends StatelessWidget {
               ),
             ),
             ElevatedButton(
-              onPressed: () {
-                Navigator.push(context, MaterialPageRoute(builder: (context)=>LoginPage()));
+              onPressed: () async {
+                await AuthService().signOut();
+                if (context.mounted) {
+                  Navigator.pushAndRemoveUntil(
+                    context,
+                    MaterialPageRoute(builder: (context) => const LoginPage()),
+                    (route) => false,
+                  );
+                }
               },
               style: ElevatedButton.styleFrom(
                 backgroundColor: redColor,
@@ -59,71 +68,86 @@ class CompanyProfilePage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final currentUserId = AuthService().currentUser?.uid ?? '';
+
     return Scaffold(
       backgroundColor: backgroundColor,
       body: SafeArea(
-        child: Column(
-          children: [
-            _buildHeader(context),
+        child: StreamBuilder<Map<String, dynamic>?>(
+          stream: FirestoreService().streamUserProfile(currentUserId),
+          builder: (context, snapshot) {
+            final profile = snapshot.data;
+            final companyName = profile?['companyName']?.toString() ??
+                profile?['fullName']?.toString() ??
+                'Company Profile';
+            final industry = profile?['industry']?.toString() ?? 'Not specified';
+            final companySize = profile?['companySize']?.toString() ?? 'Not specified';
+            final location = profile?['location']?.toString() ?? 'Not specified';
+            final website = profile?['website']?.toString() ?? 'Not specified';
+            final aboutCompany = profile?['aboutCompany']?.toString() ??
+                profile?['bio']?.toString() ??
+                'No company description provided yet.';
+            final initials = companyName.isNotEmpty
+                ? companyName.trim().substring(0, companyName.trim().length >= 2 ? 2 : 1).toUpperCase()
+                : 'CP';
 
-            Expanded(
-              child: SingleChildScrollView(
-                physics: const BouncingScrollPhysics(),
-                padding: const EdgeInsets.fromLTRB(16, 12, 16, 30),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    _buildCompanyHeaderCard(context),
-
-                    const SizedBox(height: 18),
-
-                    _buildBusinessDetailsCard(),
-
-                    const SizedBox(height: 18),
-
-                    _buildAboutCard(),
-
-                    const SizedBox(height: 20),
-
-                    SizedBox(
-                      width: double.infinity,
-                      height: 46,
-                      child: OutlinedButton.icon(
-                        onPressed: () {
-                          _showLogoutDialog(context);
-                        },
-                        icon: Icon(
-                          Icons.logout,
-                          color: redColor,
-                          size: 20,
-                        ),
-                        label: Text(
-                          'Logout',
-                          style: TextStyle(
-                            color: redColor,
-                            fontSize: 14,
-                            fontWeight: FontWeight.w600,
+            return Column(
+              children: [
+                _buildHeader(context, initials),
+                Expanded(
+                  child: SingleChildScrollView(
+                    physics: const BouncingScrollPhysics(),
+                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 30),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        _buildCompanyHeaderCard(context, companyName, industry, initials, profile),
+                        const SizedBox(height: 18),
+                        _buildBusinessDetailsCard(industry, companySize, location, website),
+                        const SizedBox(height: 18),
+                        _buildAboutCard(companyName, aboutCompany),
+                        const SizedBox(height: 20),
+                        SizedBox(
+                          width: double.infinity,
+                          height: 46,
+                          child: OutlinedButton.icon(
+                            onPressed: () {
+                              _showLogoutDialog(context);
+                            },
+                            icon: Icon(
+                              Icons.logout,
+                              color: redColor,
+                              size: 20,
+                            ),
+                            label: Text(
+                              'Logout',
+                              style: TextStyle(
+                                color: redColor,
+                                fontSize: 14,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            style: OutlinedButton.styleFrom(
+                              side: BorderSide(color: redColor),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                            ),
                           ),
                         ),
-                        style: OutlinedButton.styleFrom(
-                          side: BorderSide(color: redColor),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                        ),
-                      ),
+                      ],
                     ),
-                  ],
+                  ),
                 ),
-              ),
-            ),
-          ],
+              ],
+            );
+          },
         ),
       ),
     );
   }
 
-  Widget _buildHeader(BuildContext context) {
+  Widget _buildHeader(BuildContext context, String initials) {
     return Container(
       padding: const EdgeInsets.fromLTRB(16, 12, 12, 12),
       decoration: BoxDecoration(
@@ -139,10 +163,10 @@ class CompanyProfilePage extends StatelessWidget {
         children: [
           InkWell(
             onTap: () {
-              Navigator.push(
+              Navigator.pushReplacement(
                 context,
                 MaterialPageRoute(
-                  builder: (context) => EmployeeHomePage(),
+                  builder: (context) => const EmployeeHomePage(),
                 ),
               );
             },
@@ -152,9 +176,7 @@ class CompanyProfilePage extends StatelessWidget {
               color: blueColor,
             ),
           ),
-
           const SizedBox(width: 5),
-
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -178,7 +200,6 @@ class CompanyProfilePage extends StatelessWidget {
               ],
             ),
           ),
-
           Container(
             width: profileSize,
             height: profileSize,
@@ -187,9 +208,9 @@ class CompanyProfilePage extends StatelessWidget {
               shape: BoxShape.circle,
             ),
             alignment: Alignment.center,
-            child: const Text(
-              'TCS',
-              style: TextStyle(
+            child: Text(
+              initials,
+              style: const TextStyle(
                 color: Colors.white,
                 fontSize: 11,
                 fontWeight: FontWeight.bold,
@@ -201,7 +222,13 @@ class CompanyProfilePage extends StatelessWidget {
     );
   }
 
-  Widget _buildCompanyHeaderCard(BuildContext context) {
+  Widget _buildCompanyHeaderCard(
+    BuildContext context,
+    String companyName,
+    String industry,
+    String initials,
+    Map<String, dynamic>? profile,
+  ) {
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(16),
@@ -229,24 +256,22 @@ class CompanyProfilePage extends StatelessWidget {
                   borderRadius: BorderRadius.circular(7),
                 ),
                 alignment: Alignment.center,
-                child: const Text(
-                  'TS',
-                  style: TextStyle(
+                child: Text(
+                  initials,
+                  style: const TextStyle(
                     fontSize: 17,
                     fontWeight: FontWeight.bold,
                     color: Colors.white,
                   ),
                 ),
               ),
-
               const SizedBox(width: 14),
-
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'TechSolutions Pvt Ltd',
+                      companyName,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
@@ -257,7 +282,7 @@ class CompanyProfilePage extends StatelessWidget {
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      'Enterprise Technology Providers',
+                      industry,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
@@ -270,13 +295,9 @@ class CompanyProfilePage extends StatelessWidget {
               ),
             ],
           ),
-
           const SizedBox(height: 14),
-
           Divider(height: 1, color: borderColor),
-
           const SizedBox(height: 14),
-
           SizedBox(
             width: double.infinity,
             height: 42,
@@ -285,7 +306,7 @@ class CompanyProfilePage extends StatelessWidget {
                 Navigator.push(
                   context,
                   MaterialPageRoute(
-                    builder: (context) => EditProfilePage(),
+                    builder: (context) => EditProfilePage(initialProfile: profile),
                   ),
                 );
               },
@@ -311,7 +332,12 @@ class CompanyProfilePage extends StatelessWidget {
     );
   }
 
-  Widget _buildBusinessDetailsCard() {
+  Widget _buildBusinessDetailsCard(
+    String industry,
+    String companySize,
+    String location,
+    String website,
+  ) {
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(13),
@@ -331,33 +357,25 @@ class CompanyProfilePage extends StatelessWidget {
               color: textColor,
             ),
           ),
-
           const SizedBox(height: 14),
-
           _buildDetailItem(
             title: 'Industry',
-            value: 'Information Technology',
+            value: industry,
           ),
-
           const SizedBox(height: 10),
-
           _buildDetailItem(
             title: 'Company Size',
-            value: '250-500 Employees',
+            value: companySize,
           ),
-
           const SizedBox(height: 10),
-
           _buildDetailItem(
             title: 'Location',
-            value: 'Mumbai, Maharashtra',
+            value: location,
           ),
-
           const SizedBox(height: 10),
-
           _buildDetailItem(
             title: 'Website',
-            value: 'www.techsolutions.com',
+            value: website,
             valueColor: blueColor,
           ),
         ],
@@ -380,9 +398,7 @@ class CompanyProfilePage extends StatelessWidget {
             color: greyColor,
           ),
         ),
-
         const SizedBox(height: 2),
-
         Text(
           value,
           style: TextStyle(
@@ -395,7 +411,7 @@ class CompanyProfilePage extends StatelessWidget {
     );
   }
 
-  Widget _buildAboutCard() {
+  Widget _buildAboutCard(String companyName, String aboutCompany) {
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(13),
@@ -408,24 +424,16 @@ class CompanyProfilePage extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            'About TechSolutions',
+            'About $companyName',
             style: TextStyle(
               fontSize: 15,
               fontWeight: FontWeight.bold,
               color: textColor,
             ),
           ),
-
           const SizedBox(height: 10),
-
           Text(
-            'TechSolutions Pvt Ltd is an enterprise-oriented '
-                'consultancy delivering innovative technology '
-                'integrations, cognitive processing models, and '
-                'modular software layers to international corporate '
-                'clients since 2012. Our expertise spans web '
-                'architecture, legacy modernization, and deep '
-                'database optimization.',
+            aboutCompany,
             style: TextStyle(
               fontSize: 14,
               height: 1.45,

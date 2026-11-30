@@ -1,74 +1,158 @@
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:job_portal/Riverpod/profileprovider.dart';
 import 'package:job_portal/User_side/forgot_password.dart';
-import 'package:job_portal/User_side/profile.dart';
 
 import '../references/reference.dart';
+import '../services/auth_service.dart';
+import '../services/firestore_service.dart';
 import 'home_page.dart';
 
 class EditProfilePage extends ConsumerStatefulWidget {
   const EditProfilePage({super.key});
 
   @override
-  ConsumerState<EditProfilePage> createState() =>
-      _EditProfilePageState();
+  ConsumerState<EditProfilePage> createState() => _EditProfilePageState();
 }
 
-class _EditProfilePageState
-    extends ConsumerState<EditProfilePage> {
-
+class _EditProfilePageState extends ConsumerState<EditProfilePage> {
   late TextEditingController nameController;
   late TextEditingController emailController;
   late TextEditingController mobileController;
   late TextEditingController locationController;
-  late TextEditingController dobController;
-  late TextEditingController aboutController;
-  late TextEditingController educationController;
   late TextEditingController experienceController;
-  late TextEditingController certificationController;
-  late TextEditingController projectController;
-  late TextEditingController languageController;
-
-  String gender = "Male";
-
-
+  late TextEditingController educationController;
+  late TextEditingController dobController;
+  late TextEditingController skillsController;
+  late TextEditingController dateController;
+  late TextEditingController aboutController;
+  String selectedGender = 'Male';
+  final List<String> genders = ['Male', 'Female', 'Other'];
+  bool isLoading = false;
 
   @override
   void initState() {
     super.initState();
 
-
-
     final profile = ref.read(profileProvider);
 
     nameController = TextEditingController(text: profile.fullName);
-
     emailController = TextEditingController(text: profile.email);
-
     mobileController = TextEditingController(text: profile.mobile);
-
     locationController = TextEditingController(text: profile.location);
-
+    experienceController = TextEditingController(text: profile.experience);
+    educationController = TextEditingController(text: profile.education);
     dobController = TextEditingController(text: profile.dateOfBirth);
-
+    skillsController =
+        TextEditingController(text: profile.technicalSkills.join(', '));
+    if (profile.gender.isNotEmpty && genders.contains(profile.gender)) {
+      selectedGender = profile.gender;
+    }
+    dateController = TextEditingController(text: profile.registrationDate);
     aboutController = TextEditingController(text: profile.aboutMe);
 
-    educationController = TextEditingController(text: profile.education);
-
-    experienceController = TextEditingController(text: profile.experience);
-
-    certificationController = TextEditingController(text: profile.certifications,);
-
-    projectController = TextEditingController(text: profile.projects);
-
-    languageController = TextEditingController(text: profile.languages);
-
-    gender = profile.gender;
+    _loadExistingProfile();
   }
 
-
+  Future<void> _loadExistingProfile() async {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user != null) {
+      if (emailController.text.trim().isEmpty && user.email != null) {
+        emailController.text = user.email!;
+      }
+      final data = await AuthService().getUserProfile(user.uid);
+      if (data != null && mounted) {
+        setState(() {
+          if (nameController.text.trim().isEmpty) {
+            nameController.text =
+                (data['fullName'] ?? data['name'] ?? user.displayName ?? '')
+                    .toString();
+          }
+          if (emailController.text.trim().isEmpty) {
+            emailController.text = (data['email'] ?? user.email ?? '').toString();
+          }
+          if (mobileController.text.trim().isEmpty) {
+            mobileController.text = (data['phone'] ??
+                    data['mobile'] ??
+                    data['phoneNumber'] ??
+                    user.phoneNumber ??
+                    '')
+                .toString();
+          }
+          if (locationController.text.trim().isEmpty) {
+            locationController.text =
+                (data['location'] ?? data['city'] ?? data['address'] ?? '')
+                    .toString();
+          }
+          if (experienceController.text.trim().isEmpty) {
+            final exp = data['experience'] ??
+                data['totalExperience'] ??
+                data['exp'];
+            if (exp != null) experienceController.text = exp.toString();
+          }
+          if (educationController.text.trim().isEmpty) {
+            final edu = data['education'] ??
+                data['degree'] ??
+                data['qualification'];
+            if (edu != null) educationController.text = edu.toString();
+          }
+          if (dobController.text.trim().isEmpty) {
+            final dob = data['dateOfBirth'] ?? data['dob'] ?? data['birthDate'];
+            if (dob != null) dobController.text = dob.toString();
+          }
+          if (data['gender'] != null &&
+              genders.contains(data['gender'].toString())) {
+            selectedGender = data['gender'].toString();
+          } else if (data['sex'] != null &&
+              genders.contains(data['sex'].toString())) {
+            selectedGender = data['sex'].toString();
+          }
+          if (skillsController.text.trim().isEmpty) {
+            if (data['technicalSkills'] is List) {
+              skillsController.text =
+                  (data['technicalSkills'] as List).join(', ');
+            } else if (data['skills'] is List) {
+              skillsController.text = (data['skills'] as List).join(', ');
+            } else if (data['technicalSkills'] != null) {
+              skillsController.text = data['technicalSkills'].toString();
+            } else if (data['skills'] != null) {
+              skillsController.text = data['skills'].toString();
+            }
+          }
+          if (dateController.text.trim().isEmpty) {
+            String regDate =
+                (data['registrationDate'] ?? data['date'] ?? '').toString();
+            if (regDate.isEmpty && data['createdAt'] != null) {
+              try {
+                final createdAt = data['createdAt'];
+                DateTime dt = createdAt is DateTime
+                    ? createdAt
+                    : (createdAt as dynamic).toDate();
+                final day = dt.day.toString().padLeft(2, '0');
+                final month = dt.month.toString().padLeft(2, '0');
+                final year = dt.year.toString();
+                regDate = '$day-$month-$year';
+              } catch (_) {}
+            }
+            if (regDate.isEmpty && user.metadata.creationTime != null) {
+              final ct = user.metadata.creationTime!;
+              final day = ct.day.toString().padLeft(2, '0');
+              final month = ct.month.toString().padLeft(2, '0');
+              final year = ct.year.toString();
+              regDate = '$day-$month-$year';
+            }
+            dateController.text = regDate;
+          }
+          if (aboutController.text.trim().isEmpty) {
+            aboutController.text =
+                (data['aboutMe'] ?? data['bio'] ?? '').toString();
+          }
+        });
+      }
+    }
+  }
 
   @override
   void dispose() {
@@ -76,111 +160,170 @@ class _EditProfilePageState
     emailController.dispose();
     mobileController.dispose();
     locationController.dispose();
-    dobController.dispose();
-    aboutController.dispose();
-    educationController.dispose();
     experienceController.dispose();
-    certificationController.dispose();
-    projectController.dispose();
-    languageController.dispose();
-
+    educationController.dispose();
+    dobController.dispose();
+    skillsController.dispose();
+    dateController.dispose();
+    aboutController.dispose();
     super.dispose();
   }
 
-
-  Future<void> selectDate() async {
-    DateTime? selectedDate = await showDatePicker(
+  Future<void> _selectDob() async {
+    final picked = await showDatePicker(
       context: context,
-      initialDate: DateTime(1996, 8, 15),
+      initialDate: DateTime(2000, 1, 1),
       firstDate: DateTime(1950),
       lastDate: DateTime.now(),
     );
 
-    if (selectedDate != null) {
+    if (picked != null) {
       setState(() {
-        dobController.text =
-        "${selectedDate.day} "
-            "${monthName(selectedDate.month)} "
-            "${selectedDate.year}";
+        final day = picked.day.toString().padLeft(2, '0');
+        final month = picked.month.toString().padLeft(2, '0');
+        final year = picked.year.toString();
+        dobController.text = '$day-$month-$year';
       });
     }
   }
 
+  Future<void> _selectRegistrationDate() async {
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: DateTime.now(),
+      firstDate: DateTime(2000),
+      lastDate: DateTime(2100),
+    );
 
-
-  String monthName(int month) {
-    const months = [
-      "",
-      "January",
-      "February",
-      "March",
-      "April",
-      "May",
-      "June",
-      "July",
-      "August",
-      "September",
-      "October",
-      "November",
-      "December",
-    ];
-
-    return months[month];
+    if (picked != null) {
+      setState(() {
+        final day = picked.day.toString().padLeft(2, '0');
+        final month = picked.month.toString().padLeft(2, '0');
+        final year = picked.year.toString();
+        dateController.text = '$day-$month-$year';
+      });
+    }
   }
 
+  Future<void> saveChanges() async {
+    final name = nameController.text.trim();
+    final email = emailController.text.trim();
+    final phone = mobileController.text.trim();
+    final location = locationController.text.trim();
+    final exp = experienceController.text.trim();
+    final edu = educationController.text.trim();
+    final dob = dobController.text.trim();
+    final gender = selectedGender;
+    final skillsList = skillsController.text
+        .split(',')
+        .map((s) => s.trim())
+        .where((s) => s.isNotEmpty)
+        .toList();
+    final regDate = dateController.text.trim();
+    final about = aboutController.text.trim();
 
-  void saveChanges() {
     final currentProfile = ref.read(profileProvider);
+    final currentUser = FirebaseAuth.instance.currentUser;
+    final userEmail = email.isNotEmpty
+        ? email
+        : ((currentUser?.email != null && currentUser!.email!.isNotEmpty)
+            ? currentUser.email!
+            : currentProfile.email.trim());
 
+    if (name.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text("Please enter your full name")),
+      );
+      return;
+    }
 
-    ref.read(profileProvider.notifier).updateProfile(
-      fullName: nameController.text.trim(),
-      email: emailController.text.trim(),
-      mobile: mobileController.text.trim(),
-      location: locationController.text.trim(),
-      dateOfBirth: dobController.text.trim(),
-      gender: gender,
-      aboutMe: aboutController.text.trim(),
-      education: educationController.text.trim(),
-      experience: experienceController.text.trim(),
-      technicalSkills:
-      currentProfile.technicalSkills,
-      certifications:
-      certificationController.text.trim(),
-      projects:
-      projectController.text.trim(),
-      languages:
-      languageController.text.trim(),
-      resume: currentProfile.resume,
-    );
+    if (userEmail.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text("Please enter your email address")),
+      );
+      return;
+    }
 
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text(
-          "Profile updated successfully",
+    setState(() => isLoading = true);
+
+    try {
+      ref.read(profileProvider.notifier).loadFromFirestore({
+        'fullName': name,
+        'email': userEmail,
+        'phone': phone,
+        'mobile': phone,
+        'location': location,
+        'experience': exp,
+        'education': edu,
+        'dateOfBirth': dob,
+        'gender': gender,
+        'technicalSkills': skillsList,
+        'skills': skillsList,
+        'registrationDate': regDate,
+        'date': regDate,
+        'aboutMe': about,
+        'bio': about,
+        'resume': currentProfile.resume,
+      });
+
+      if (currentUser != null) {
+        if (name.isNotEmpty && currentUser.displayName != name) {
+          try {
+            await currentUser.updateDisplayName(name);
+          } catch (_) {}
+        }
+
+        await FirestoreService().updateUserProfile(currentUser.uid, {
+          'fullName': name,
+          'email': userEmail,
+          'mobile': phone,
+          'phone': phone,
+          'location': location,
+          'experience': exp,
+          'education': edu,
+          'dateOfBirth': dob,
+          'gender': gender,
+          'technicalSkills': skillsList,
+          'skills': skillsList,
+          'registrationDate': regDate,
+          'aboutMe': about,
+          'bio': about,
+        });
+      }
+
+      if (!mounted) return;
+      setState(() => isLoading = false);
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text("Profile updated successfully"),
+          backgroundColor: Colors.green,
         ),
-      ),
-    );
+      );
 
-    Navigator.pop(context);
+      Navigator.pop(context, true);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => isLoading = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text("Failed to update profile: $e"),
+          backgroundColor: Colors.red,
+        ),
+      );
+    }
   }
-
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: backgroundColor,
-
       body: SafeArea(
         child: Column(
           children: [
-
-
-
             Container(
               height: 58,
               width: double.infinity,
-
               decoration: BoxDecoration(
                 color: backgroundColor,
                 border: const Border(
@@ -190,23 +333,18 @@ class _EditProfilePageState
                   ),
                 ),
               ),
-
               child: Row(
                 children: [
-
-
                   IconButton(
                     onPressed: () {
                       Navigator.pop(context);
                     },
-
                     icon: Icon(
                       Icons.arrow_back,
                       size: 24,
                       color: textColor,
                     ),
                   ),
-
                   Text(
                     "Edit Profile",
                     style: TextStyle(
@@ -215,654 +353,298 @@ class _EditProfilePageState
                       color: textColor,
                     ),
                   ),
-
                   const Spacer(),
-
                   InkWell(
                     onTap: () {
                       Navigator.push(
                         context,
                         MaterialPageRoute(
-                          builder: (context) =>
-                          const HomePage(),
+                          builder: (context) => const HomePage(),
                         ),
                       );
                     },
-
-                    child: Container(
-                      width: 29,
-                      height: 29,
-
-                      margin:
-                      const EdgeInsets.only(right: 11),
-
-                      decoration: BoxDecoration(
-                        color: avatarColor,
-                        shape: BoxShape.circle,
-                      ),
-
-                      child: const Center(
-                        child: Text(
-                          "RS",
-                          style: TextStyle(
-                            color: Colors.white,
-                            fontSize: 13,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
+                    child: Padding(
+                      padding: const EdgeInsets.all(8.0),
+                      child: Icon(
+                        Icons.home_outlined,
+                        color: textColor,
+                        size: 24,
                       ),
                     ),
                   ),
                 ],
               ),
             ),
-
-
-
             Expanded(
               child: SingleChildScrollView(
-                physics:
-                const BouncingScrollPhysics(),
-
-                padding:
-                const EdgeInsets.fromLTRB(
-                  16,
-                  15,
-                  16,
-                  30,
-                ),
-
-                child: Container(
-                  width: double.infinity,
-
-                  padding:
-                  const EdgeInsets.fromLTRB(
-                    16,
-                    18,
-                    16,
-                    22,
+                physics: const BouncingScrollPhysics(),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 16,
                   ),
-
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-
-                    borderRadius:
-                    BorderRadius.circular(11),
-
-                    border: Border.all(
-                      color: borderColor,
-                      width: 1,
+                  child: Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(20),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(
+                        color: borderColor,
+                        width: 1,
+                      ),
                     ),
-                  ),
-
-                  child: Column(
-                    crossAxisAlignment:
-                    CrossAxisAlignment.start,
-
-                    children: [
-
-
-
-                      Center(
-                        child: Stack(
-                          clipBehavior:
-                          Clip.none,
-
-                          children: [
-
-                            Container(
-                              width: 80,
-                              height: 80,
-
-                              decoration:
-                              BoxDecoration(
-                                color: avatarColor,
-                                shape:
-                                BoxShape.circle,
-                              ),
-
-                              child: const Center(
-                                child: Text(
-                                  "RS",
-                                  style:
-                                  TextStyle(
-                                    color:
-                                    Colors.white,
-                                    fontSize: 24,
-                                    fontWeight:
-                                    FontWeight.w700,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Center(
+                          child: Stack(
+                            children: [
+                              Container(
+                                width: 75,
+                                height: 75,
+                                decoration: BoxDecoration(
+                                  color: avatarColor,
+                                  shape: BoxShape.circle,
+                                ),
+                                child: Center(
+                                  child: Builder(
+                                    builder: (context) {
+                                      final name = nameController.text.trim();
+                                      String initials = "U";
+                                      if (name.isNotEmpty) {
+                                        final parts = name.split(RegExp(r'\s+'));
+                                        if (parts.length >= 2 &&
+                                            parts[0].isNotEmpty &&
+                                            parts[1].isNotEmpty) {
+                                          initials =
+                                              "${parts[0][0]}${parts[1][0]}"
+                                                  .toUpperCase();
+                                        } else if (parts.isNotEmpty &&
+                                            parts[0].isNotEmpty) {
+                                          initials = parts[0][0].toUpperCase();
+                                        }
+                                      }
+                                      return Text(
+                                        initials,
+                                        style: const TextStyle(
+                                          color: Colors.white,
+                                          fontSize: 23,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      );
+                                    },
                                   ),
                                 ),
                               ),
-                            ),
-
-
-                            Positioned(
-                              right: -2,
-                              bottom: -2,
-
-                              child: Container(
-                                width: 24,
-                                height: 24,
-
-                                decoration:
-                                BoxDecoration(
-                                  color:
-                                  blueColor,
-                                  shape:
-                                  BoxShape.circle,
+                              Positioned(
+                                right: 0,
+                                bottom: 0,
+                                child: Container(
+                                  width: 24,
+                                  height: 24,
+                                  decoration: BoxDecoration(
+                                    color: blueColor,
+                                    shape: BoxShape.circle,
+                                    border: Border.all(
+                                      color: Colors.white,
+                                      width: 2,
+                                    ),
+                                  ),
+                                  child: const Icon(
+                                    Icons.camera_alt,
+                                    size: 13,
+                                    color: Colors.white,
+                                  ),
                                 ),
-
-                                child: const Icon(
-                                  Icons.camera_alt,
-                                  size: 13,
-                                  color:
-                                  Colors.white,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-
-                      const SizedBox(height: 19),
-
-                      const FormLabel(
-                        text: "Full Name",
-                      ),
-
-                      const SizedBox(height: 6),
-
-                      ProfileTextField(
-                        controller: nameController,
-                      ),
-
-                      const SizedBox(height: 15),
-
-                      const FormLabel(
-                        text: "Email Address",
-                      ),
-
-                      const SizedBox(height: 6),
-
-                      ProfileTextField(
-                        controller: emailController,
-                        keyboardType: TextInputType.emailAddress,
-                      ),
-
-                      const SizedBox(height: 15),
-
-                      const FormLabel(
-                        text: "Mobile Number",
-                      ),
-
-                      const SizedBox(height: 6),
-
-                      ProfileTextField(
-                        controller:
-                        mobileController,
-                        keyboardType:
-                        TextInputType.phone,
-                      ),
-
-                      const SizedBox(height: 15),
-
-                      const FormLabel(
-                        text: "Location",
-                      ),
-
-                      const SizedBox(height: 6),
-
-                      ProfileTextField(
-                        controller:
-                        locationController,
-                      ),
-
-                      const SizedBox(height: 15),
-
-                      const FormLabel(
-                        text: "Date of Birth",
-                      ),
-
-                      const SizedBox(height: 6),
-
-                      ProfileTextField(
-                        controller:
-                        dobController,
-                        readOnly: true,
-
-                        suffixIcon:
-                        IconButton(
-                          onPressed:
-                          selectDate,
-
-                          icon: const Icon(
-                            Icons.calendar_month,
-                            size: 20,
-                            color:
-                            Color(0xFF697383),
-                          ),
-                        ),
-                      ),
-
-                      const SizedBox(height: 15),
-
-                      const FormLabel(
-                        text: "Gender",
-                      ),
-
-                      const SizedBox(height: 6),
-
-                      Container(
-                        height: 40,
-                        width:
-                        double.infinity,
-
-                        padding:
-                        const EdgeInsets
-                            .symmetric(
-                          horizontal: 11,
-                        ),
-
-                        decoration:
-                        BoxDecoration(
-                          border:
-                          Border.all(
-                            color:
-                            borderColor,
-                          ),
-
-                          borderRadius:
-                          BorderRadius
-                              .circular(7),
-                        ),
-
-                        child:
-                        DropdownButtonHideUnderline(
-                          child:
-                          DropdownButton<String>(
-                            value: gender,
-
-                            isExpanded: true,
-
-                            icon: const Icon(
-                              Icons
-                                  .keyboard_arrow_down,
-                              size: 21,
-                              color:
-                              Color(0xFF697383),
-                            ),
-
-                            style: TextStyle(
-                              fontSize: 13,
-                              color: textColor,
-                            ),
-
-                            items: const [
-                              DropdownMenuItem(
-                                value: "Male",
-                                child:
-                                Text("Male"),
-                              ),
-
-                              DropdownMenuItem(
-                                value: "Female",
-                                child:
-                                Text("Female"),
-                              ),
-
-                              DropdownMenuItem(
-                                value: "Other",
-                                child:
-                                Text("Other"),
                               ),
                             ],
-
-                            onChanged:
-                                (value) {
-                              if (value !=
-                                  null) {
-                                setState(() {
-                                  gender =
-                                      value;
-                                });
-                              }
+                          ),
+                        ),
+                        const SizedBox(height: 20),
+                        const FormLabel(text: "Full Name"),
+                        const SizedBox(height: 6),
+                        ProfileTextField(
+                          controller: nameController,
+                        ),
+                        const SizedBox(height: 15),
+                        const FormLabel(text: "Email Address"),
+                        const SizedBox(height: 6),
+                        ProfileTextField(
+                          controller: emailController,
+                          keyboardType: TextInputType.emailAddress,
+                        ),
+                        const SizedBox(height: 15),
+                        const FormLabel(text: "Phone Number"),
+                        const SizedBox(height: 6),
+                        ProfileTextField(
+                          controller: mobileController,
+                          keyboardType: TextInputType.phone,
+                        ),
+                        const SizedBox(height: 15),
+                        const FormLabel(text: "Location"),
+                        const SizedBox(height: 6),
+                        ProfileTextField(
+                          controller: locationController,
+                        ),
+                        const SizedBox(height: 15),
+                        const FormLabel(text: "Total Experience"),
+                        const SizedBox(height: 6),
+                        ProfileTextField(
+                          controller: experienceController,
+                          hintText: "e.g. 2 Years, Fresher",
+                        ),
+                        const SizedBox(height: 15),
+                        const FormLabel(text: "Education"),
+                        const SizedBox(height: 6),
+                        ProfileTextField(
+                          controller: educationController,
+                          hintText: "e.g. B.Tech in Computer Science",
+                        ),
+                        const SizedBox(height: 15),
+                        const FormLabel(text: "Date of Birth"),
+                        const SizedBox(height: 6),
+                        ProfileTextField(
+                          controller: dobController,
+                          readOnly: true,
+                          hintText: "DD-MM-YYYY",
+                          suffixIcon: IconButton(
+                            onPressed: _selectDob,
+                            icon: const Icon(
+                              Icons.calendar_month,
+                              size: 20,
+                              color: Color(0xFF697383),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 15),
+                        const FormLabel(text: "Gender"),
+                        const SizedBox(height: 6),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 11),
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            borderRadius: BorderRadius.circular(7),
+                            border: Border.all(color: const Color(0xFFE1E5E9)),
+                          ),
+                          child: DropdownButtonHideUnderline(
+                            child: DropdownButton<String>(
+                              value: selectedGender,
+                              isExpanded: true,
+                              icon: const Icon(Icons.arrow_drop_down,
+                                  color: Color(0xFF697383)),
+                              items: genders.map((g) {
+                                return DropdownMenuItem<String>(
+                                  value: g,
+                                  child: Text(
+                                    g,
+                                    style: const TextStyle(
+                                      fontSize: 13,
+                                      color: Color(0xFF17233B),
+                                    ),
+                                  ),
+                                );
+                              }).toList(),
+                              onChanged: (val) {
+                                if (val != null) {
+                                  setState(() => selectedGender = val);
+                                }
+                              },
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 15),
+                        const FormLabel(
+                            text: "Technical Skills (comma separated)"),
+                        const SizedBox(height: 6),
+                        ProfileTextField(
+                          controller: skillsController,
+                          hintText: "Flutter, Dart, Firebase, Python",
+                        ),
+                        const SizedBox(height: 15),
+                        const FormLabel(text: "Registration Date"),
+                        const SizedBox(height: 6),
+                        ProfileTextField(
+                          controller: dateController,
+                          readOnly: true,
+                          suffixIcon: IconButton(
+                            onPressed: _selectRegistrationDate,
+                            icon: const Icon(
+                              Icons.calendar_month,
+                              size: 20,
+                              color: Color(0xFF697383),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 15),
+                        const FormLabel(text: "Personal Information / Bio"),
+                        const SizedBox(height: 6),
+                        ProfileTextField(
+                          controller: aboutController,
+                          maxLines: 3,
+                          hintText: "Tell us something about yourself...",
+                        ),
+                        const SizedBox(height: 24),
+                        SizedBox(
+                          width: double.infinity,
+                          height: 42,
+                          child: ElevatedButton(
+                            onPressed: isLoading ? null : saveChanges,
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: blueColor,
+                              foregroundColor: Colors.white,
+                              elevation: 0,
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(7),
+                              ),
+                            ),
+                            child: isLoading
+                                ? const SizedBox(
+                                    width: 20,
+                                    height: 20,
+                                    child: CircularProgressIndicator(
+                                      color: Colors.white,
+                                      strokeWidth: 2,
+                                    ),
+                                  )
+                                : const Text(
+                                    "Save Changes",
+                                    style: TextStyle(
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                          ),
+                        ),
+                        const SizedBox(height: 16),
+                        Center(
+                          child: TextButton(
+                            onPressed: () {
+                              Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (context) =>
+                                      const ChangePasswordPage(),
+                                ),
+                              );
                             },
-                          ),
-                        ),
-                      ),
-
-                      const SizedBox(height: 15),
-
-                      const FormLabel(
-                        text: "About Me",
-                      ),
-
-                      const SizedBox(height: 6),
-
-                      ProfileTextField(
-                        controller:
-                        aboutController,
-                        maxLines: 3,
-                      ),
-
-                      const SizedBox(height: 15),
-
-                      const FormLabel(
-                        text: "Education",
-                      ),
-
-                      const SizedBox(height: 6),
-
-                      ProfileTextField(
-                        controller:
-                        educationController,
-                      ),
-
-                      const SizedBox(height: 15),
-
-
-                      const FormLabel(
-                        text: "Experience",
-                      ),
-
-                      const SizedBox(height: 6),
-
-                      ProfileTextField(
-                        controller:
-                        experienceController,
-                      ),
-
-                      const SizedBox(height: 15),
-
-                      const FormLabel(
-                        text: "Technical Skills",
-                      ),
-
-                      const SizedBox(height: 8),
-
-                      Wrap(
-                        spacing: 6,
-                        runSpacing: 8,
-
-                        children: const [
-                          SkillChip(
-                            text: "React",
-                          ),
-
-                          SkillChip(
-                            text: "JavaScript",
-                          ),
-
-                          SkillChip(
-                            text: "TypeScript",
-                          ),
-
-                          SkillChip(
-                            text: "Node.js",
-                          ),
-
-                          SkillChip(
-                            text: "Python",
-                          ),
-                        ],
-                      ),
-
-                      const SizedBox(height: 16),
-
-                      const FormLabel(
-                        text: "Certifications",
-                      ),
-
-                      const SizedBox(height: 6),
-
-                      ProfileTextField(
-                        controller:
-                        certificationController,
-                      ),
-
-                      const SizedBox(height: 15),
-
-                      const FormLabel(
-                        text: "Projects",
-                      ),
-
-                      const SizedBox(height: 6),
-
-                      ProfileTextField(
-                        controller:
-                        projectController,
-                      ),
-
-                      const SizedBox(height: 15),
-
-                      const FormLabel(
-                        text: "Languages",
-                      ),
-
-                      const SizedBox(height: 6),
-
-                      ProfileTextField(
-                        controller:
-                        languageController,
-                      ),
-
-                      const SizedBox(height: 15),
-
-                      const FormLabel(
-                        text: "Resume",
-                      ),
-
-                      const SizedBox(height: 8),
-
-                      Row(
-                        children: [
-
-
-                          Expanded(
-                            child: SizedBox(
-                              height: 36,
-
-                              child:
-                              OutlinedButton
-                                  .icon(
-                                onPressed: () {},
-
-                                icon: const Icon(
-                                  Icons
-                                      .cloud_upload_outlined,
-                                  size: 17,
-                                ),
-
-                                label:
-                                const Text(
-                                  "Upload New",
-                                ),
-
-                                style:
-                                OutlinedButton
-                                    .styleFrom(
-                                  foregroundColor:
-                                  blueColor,
-
-                                  side:
-                                  BorderSide(
-                                    color:
-                                    blueColor,
-                                  ),
-
-                                  shape:
-                                  RoundedRectangleBorder(
-                                    borderRadius:
-                                    BorderRadius
-                                        .circular(
-                                      6,
-                                    ),
-                                  ),
-
-                                  padding:
-                                  EdgeInsets
-                                      .zero,
-
-                                  textStyle:
-                                  const TextStyle(
-                                    fontSize: 13,
-                                    fontWeight:
-                                    FontWeight
-                                        .w600,
-                                  ),
-                                ),
+                            style: TextButton.styleFrom(
+                              padding: EdgeInsets.zero,
+                              minimumSize: Size.zero,
+                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            ),
+                            child: Text(
+                              "Change Password",
+                              style: TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w500,
+                                color: blueColor,
                               ),
                             ),
                           ),
-
-                          const SizedBox(width: 10),
-
-                          Expanded(
-                            child: SizedBox(
-                              height: 36,
-
-                              child:
-                              OutlinedButton
-                                  .icon(
-                                onPressed: () {},
-
-                                icon: const Icon(
-                                  Icons.download,
-                                  size: 17,
-                                ),
-
-                                label:
-                                const Text(
-                                  "Download",
-                                ),
-
-                                style:
-                                OutlinedButton
-                                    .styleFrom(
-                                  foregroundColor:
-                                  greyColor,
-
-                                  side:
-                                  const BorderSide(
-                                    color:
-                                    Color(
-                                      0xFF7A818C,
-                                    ),
-                                  ),
-
-                                  shape:
-                                  RoundedRectangleBorder(
-                                    borderRadius:
-                                    BorderRadius
-                                        .circular(
-                                      6,
-                                    ),
-                                  ),
-
-                                  padding:
-                                  EdgeInsets
-                                      .zero,
-
-                                  textStyle:
-                                  const TextStyle(
-                                    fontSize: 13,
-                                    fontWeight:
-                                    FontWeight
-                                        .w600,
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-
-                      const SizedBox(height: 28),
-
-                      SizedBox(
-                        width: double.infinity,
-                        height: 40,
-
-                        child:
-                        ElevatedButton(
-                          onPressed:
-                          saveChanges,
-
-                          style:
-                          ElevatedButton
-                              .styleFrom(
-                            backgroundColor:
-                            blueColor,
-
-                            foregroundColor:
-                            Colors.white,
-
-                            elevation: 0,
-
-                            shape:
-                            RoundedRectangleBorder(
-                              borderRadius:
-                              BorderRadius
-                                  .circular(7),
-                            ),
-                          ),
-
-                          child: const Text(
-                            "Save Changes",
-
-                            style: TextStyle(
-                              fontSize: 14,
-                              fontWeight:
-                              FontWeight.w600,
-                            ),
-                          ),
                         ),
-                      ),
-
-                      const SizedBox(height: 18),
-
-
-                      Center(
-                        child: TextButton(
-                          onPressed: () {
-                            Navigator.push(
-                              context,
-                              MaterialPageRoute(
-                                builder:
-                                    (context) =>
-                                const ChangePasswordPage(),
-                              ),
-                            );
-                          },
-
-                          style:
-                          TextButton.styleFrom(
-                            padding:
-                            EdgeInsets.zero,
-
-                            minimumSize:
-                            Size.zero,
-
-                            tapTargetSize:
-                            MaterialTapTargetSize
-                                .shrinkWrap,
-                          ),
-
-                          child: Text(
-                            "Change Password",
-
-                            style: TextStyle(
-                              fontSize: 13,
-                              fontWeight:
-                              FontWeight.w500,
-                              color:
-                              blueColor,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -873,7 +655,6 @@ class _EditProfilePageState
     );
   }
 }
-
 
 class FormLabel extends StatelessWidget {
   final String text;
@@ -887,7 +668,6 @@ class FormLabel extends StatelessWidget {
   Widget build(BuildContext context) {
     return Text(
       text,
-
       style: const TextStyle(
         fontSize: 14,
         fontWeight: FontWeight.w400,
@@ -903,6 +683,7 @@ class ProfileTextField extends StatelessWidget {
   final Widget? suffixIcon;
   final int maxLines;
   final TextInputType? keyboardType;
+  final String? hintText;
 
   const ProfileTextField({
     super.key,
@@ -911,107 +692,51 @@ class ProfileTextField extends StatelessWidget {
     this.suffixIcon,
     this.maxLines = 1,
     this.keyboardType,
+    this.hintText,
   });
 
   @override
   Widget build(BuildContext context) {
     return TextField(
       controller: controller,
-
       readOnly: readOnly,
-
       maxLines: maxLines,
-
       keyboardType: keyboardType,
-
       style: const TextStyle(
         fontSize: 13,
         color: Color(0xFF17233B),
       ),
-
       decoration: InputDecoration(
+        hintText: hintText,
+        hintStyle: TextStyle(
+          fontSize: 13,
+          color: greyColor,
+        ),
         suffixIcon: suffixIcon,
-
-        contentPadding:
-        const EdgeInsets.symmetric(
+        contentPadding: const EdgeInsets.symmetric(
           horizontal: 11,
           vertical: 10,
         ),
-
         isDense: true,
-
         filled: true,
-
         fillColor: Colors.white,
-
         border: OutlineInputBorder(
-          borderRadius:
-          BorderRadius.circular(7),
-
-          borderSide:
-          const BorderSide(
+          borderRadius: BorderRadius.circular(7),
+          borderSide: const BorderSide(
             color: Color(0xFFE1E5E9),
           ),
         ),
-
-        enabledBorder:
-        OutlineInputBorder(
-          borderRadius:
-          BorderRadius.circular(7),
-
-          borderSide:
-          const BorderSide(
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(7),
+          borderSide: const BorderSide(
             color: Color(0xFFE1E5E9),
           ),
         ),
-
-        focusedBorder:
-        OutlineInputBorder(
-          borderRadius:
-          BorderRadius.circular(7),
-
-          borderSide:
-          const BorderSide(
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(7),
+          borderSide: const BorderSide(
             color: Color(0xFF2864E8),
           ),
-        ),
-      ),
-    );
-  }
-}
-
-
-class SkillChip extends StatelessWidget {
-  final String text;
-
-  const SkillChip({
-    super.key,
-    required this.text,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding:
-      const EdgeInsets.symmetric(
-        horizontal: 12,
-        vertical: 7,
-      ),
-
-      decoration: BoxDecoration(
-        color: const Color(0xFFF0F5FF),
-
-        borderRadius:
-        BorderRadius.circular(17),
-      ),
-
-      child: Text(
-        text,
-
-        style: TextStyle(
-          fontSize: 13,
-          fontWeight: FontWeight.w600,
-          color: blueColor,
         ),
       ),
     );

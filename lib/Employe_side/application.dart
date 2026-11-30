@@ -1,11 +1,15 @@
+import 'dart:async';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:job_portal/Employe_side/profile.dart';
 
 import '../references/reference.dart';
+import '../services/firestore_service.dart';
 import 'homepage.dart';
 
 
 class Applicant {
+  final String id;
   String name;
   String initials;
   String appliedDate;
@@ -20,6 +24,7 @@ class Applicant {
   String coverLetter;
 
   Applicant({
+    required this.id,
     required this.name,
     required this.initials,
     required this.appliedDate,
@@ -44,98 +49,127 @@ class ApplicationPage extends StatefulWidget {
 
 class _ApplicationPageState extends State<ApplicationPage> {
   String selectedFilter = "All";
+  final TextEditingController _searchController = TextEditingController();
+  StreamSubscription<User?>? _authSub;
+  StreamSubscription<List<Map<String, dynamic>>>? _sub;
+  List<Applicant> _firestoreApplicants = [];
 
-  final List<Applicant> applicants = [
-    Applicant(
-      name: "Rahul Verma",
-      initials: "RV",
-      appliedDate: "Jan 22, 2026",
-      experience: "4.2 Years",
-      skills: "React, TS, Redux",
-      status: "Shortlisted",
-      email: "rahul.v@email.com",
-      phone: "+91 98765 43210",
-      currentCompany: "Infotech Solutions",
-      position: "Senior React Dev",
-      skillList: [
-        "React",
-        "TypeScript",
-        "Redux",
-        "Tailwind CSS",
-        "JavaScript",
-        "HTML5/CSS3",
-      ],
-      coverLetter:
-      "I am highly passionate about developing accessible and robust web interfaces. My focus over the last three years has been building composable architectures in React. I am excited about the prospect of joining TCS to deliver exceptional digital experiences.",
-    ),
-    Applicant(
-      name: "Deepika Nair",
-      initials: "DN",
-      appliedDate: "Jan 25, 2026",
-      experience: "3.5 Years",
-      skills: "Figma, Design, Prototyping",
-      status: "Interview Scheduled",
-      email: "deepika.nair@email.com",
-      phone: "+91 98765 12345",
-      currentCompany: "Creative Studio",
-      position: "UI/UX Designer",
-      skillList: [
-        "Figma",
-        "UI Design",
-        "UX Design",
-        "Prototyping",
-        "Wireframing",
-      ],
-      coverLetter:
-      "I enjoy creating clean and user-friendly digital experiences. My experience includes designing responsive interfaces, prototypes and user journeys while working closely with development teams.",
-    ),
-    Applicant(
-      name: "Arjun Mehta",
-      initials: "AM",
-      appliedDate: "Feb 01, 2026",
-      experience: "1.8 Years",
-      skills: "JavaScript, CSS, HTML",
-      status: "Rejected",
-      email: "arjun.mehta@email.com",
-      phone: "+91 98765 67890",
-      currentCompany: "Web Solutions",
-      position: "Frontend Developer",
-      skillList: [
-        "JavaScript",
-        "CSS",
-        "HTML",
-        "Bootstrap",
-        "Git",
-      ],
-      coverLetter:
-      "I am interested in frontend development and enjoy creating responsive web applications. I have worked on multiple projects using JavaScript, HTML and CSS.",
-    ),
-  ];
+  @override
+  void initState() {
+    super.initState();
+    _authSub = FirebaseAuth.instance.authStateChanges().listen((user) {
+      if (!mounted) return;
+      _initStream(user?.uid);
+    });
+    _initStream(FirebaseAuth.instance.currentUser?.uid);
+  }
+
+  void _initStream(String? uid) {
+    _sub?.cancel();
+    if (uid == null || uid.isEmpty) {
+      if (mounted) setState(() => _firestoreApplicants = []);
+      return;
+    }
+
+    _sub = FirestoreService().streamEmployerApplications(uid).listen(
+      (remote) {
+        if (!mounted) return;
+        setState(() {
+          _firestoreApplicants = remote.map((doc) {
+            final name = (doc['fullName'] ?? doc['applicantName'] ?? 'Applicant').toString().trim();
+            final parts = name.split(RegExp(r'\s+')).where((s) => s.isNotEmpty).toList();
+            final initials = parts.length >= 2
+                ? '${parts[0][0]}${parts[1][0]}'.toUpperCase()
+                : (parts.isNotEmpty && parts[0].isNotEmpty
+                    ? parts[0].substring(0, parts[0].length >= 2 ? 2 : 1).toUpperCase()
+                    : 'AP');
+
+            List<String> skills = [];
+            if (doc['skillList'] is List) {
+              skills = List<String>.from((doc['skillList'] as List).map((e) => e.toString()));
+            } else if (doc['skills'] is List) {
+              skills = List<String>.from((doc['skills'] as List).map((e) => e.toString()));
+            } else if (doc['skills'] != null && doc['skills'].toString().trim().isNotEmpty) {
+              skills = doc['skills'].toString().split(',').map((s) => s.trim()).where((s) => s.isNotEmpty).toList();
+            }
+
+            final skillsStr = doc['skills'] is String && (doc['skills'] as String).isNotEmpty
+                ? doc['skills'] as String
+                : skills.join(', ');
+
+            return Applicant(
+              id: (doc['id'] ?? '').toString(),
+              name: name.isNotEmpty ? name : 'Applicant',
+              initials: initials,
+              appliedDate: (doc['appliedDate'] ?? doc['date'] ?? doc['availableDate'] ?? doc['postedDate'] ?? 'Recent').toString(),
+              experience: (doc['experience'] ?? 'Not specified').toString(),
+              skills: skillsStr,
+              status: (doc['status'] ?? 'Applied').toString(),
+              email: (doc['email'] ?? doc['applicantEmail'] ?? '').toString(),
+              phone: (doc['phone'] ?? doc['applicantPhone'] ?? '').toString(),
+              currentCompany: (doc['company'] ?? 'Previous Employer').toString(),
+              position: (doc['title'] ?? doc['jobTitle'] ?? 'Applicant').toString(),
+              skillList: skills,
+              coverLetter: (doc['coverLetter'] ?? '').toString(),
+            );
+          }).toList();
+        });
+      },
+      onError: (_) {
+        if (mounted) setState(() => _firestoreApplicants = []);
+      },
+    );
+  }
+
+  @override
+  void dispose() {
+    _authSub?.cancel();
+    _sub?.cancel();
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  final List<Applicant> applicants = [];
+
+  List<Applicant> get allApplicants => _firestoreApplicants;
 
   List<Applicant> get filteredApplicants {
+    final query = _searchController.text.trim().toLowerCase();
+    List<Applicant> list;
     switch (selectedFilter) {
       case "New":
-        return applicants
+        list = allApplicants
             .where(
               (a) =>
           a.status != "Shortlisted" &&
               a.status != "Rejected",
         )
             .toList();
+        break;
 
       case "Shortlisted":
-        return applicants
+        list = allApplicants
             .where((a) => a.status == "Shortlisted")
             .toList();
+        break;
 
       case "Rejected":
-        return applicants
+        list = allApplicants
             .where((a) => a.status == "Rejected")
             .toList();
+        break;
 
       default:
-        return applicants;
+        list = allApplicants;
     }
+
+    if (query.isEmpty) return list;
+    return list.where((a) {
+      return a.name.toLowerCase().contains(query) ||
+          a.position.toLowerCase().contains(query) ||
+          a.skills.toLowerCase().contains(query) ||
+          a.email.toLowerCase().contains(query);
+    }).toList();
   }
 
   void updateApplicantStatus(
@@ -145,6 +179,9 @@ class _ApplicationPageState extends State<ApplicationPage> {
     setState(() {
       applicant.status = newStatus;
     });
+    if (applicant.id.isNotEmpty) {
+      FirestoreService().updateApplicationStatus(applicant.id, newStatus).catchError((_) {});
+    }
   }
 
   void openApplicantDetails(Applicant applicant) {
@@ -403,7 +440,7 @@ class _ApplicationPageState extends State<ApplicationPage> {
                   ),
                 ),
                 Text(
-                  "Senior React Developer",
+                  "${filteredApplicants.length} Candidates",
                   style: TextStyle(
                     fontSize: 10,
                     color: greyColor,
@@ -458,10 +495,42 @@ class _ApplicationPageState extends State<ApplicationPage> {
         child: Column(
           children: [
             topBar(),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+              child: Container(
+                height: 38,
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(6),
+                  border: Border.all(color: borderColor),
+                ),
+                child: TextField(
+                  controller: _searchController,
+                  onChanged: (_) => setState(() {}),
+                  style: const TextStyle(fontSize: 12),
+                  decoration: InputDecoration(
+                    hintText: "Search candidates by name, skills or role...",
+                    hintStyle: TextStyle(fontSize: 11, color: greyColor),
+                    prefixIcon: Icon(Icons.search, size: 18, color: greyColor),
+                    suffixIcon: _searchController.text.isNotEmpty
+                        ? IconButton(
+                            icon: const Icon(Icons.clear, size: 16),
+                            onPressed: () {
+                              _searchController.clear();
+                              setState(() {});
+                            },
+                          )
+                        : null,
+                    border: InputBorder.none,
+                    contentPadding: const EdgeInsets.symmetric(vertical: 9),
+                  ),
+                ),
+              ),
+            ),
             Container(
               padding: const EdgeInsets.symmetric(
                 horizontal: 12,
-                vertical: 8,
+                vertical: 4,
               ),
               child: SingleChildScrollView(
                 scrollDirection: Axis.horizontal,
@@ -528,13 +597,22 @@ class _ApplicantProfilePageState
     extends State<ApplicantProfilePage> {
   final Color greenColor = const Color(0xFF138A43);
 
-  void changeStatus(String status) {
+  Future<void> changeStatus(String status) async {
     setState(() {
       widget.applicant.status = status;
     });
 
     widget.onStatusChanged(status);
 
+    if (widget.applicant.id.isNotEmpty) {
+      try {
+        await FirestoreService().updateApplicationStatus(widget.applicant.id, status);
+      } catch (e) {
+        // Ignored or logged if needed
+      }
+    }
+
+    if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
@@ -832,69 +910,142 @@ class _ApplicantProfilePageState
     );
   }
 
-  Widget resumeCard() {
-    return Container(
-      margin: const EdgeInsets.fromLTRB(12, 9, 12, 0),
-      padding: const EdgeInsets.symmetric(
-        horizontal: 10,
-        vertical: 8,
-      ),
-      decoration: BoxDecoration(
-        color: const Color(0xFFF8FAFC),
-        borderRadius: BorderRadius.circular(5),
-        border: Border.all(color: borderColor),
-      ),
-      child: Row(
-        children: [
-          Icon(
-            Icons.insert_drive_file_outlined,
-            color: blueColor,
-            size: 19,
-          ),
-          const SizedBox(width: 9),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  "${widget.applicant.name.replaceAll(" ", "_")}_Resume.pdf",
-                  style: TextStyle(
-                    color: navyColor,
-                    fontSize: 9,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  "1.4 MB • PDF Document",
-                  style: TextStyle(
-                    color: greyColor,
-                    fontSize: 8,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          Container(
-            padding: const EdgeInsets.symmetric(
-              horizontal: 9,
-              vertical: 5,
-            ),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(4),
-              border: Border.all(color: borderColor),
-            ),
-            child: Text(
-              "Download",
-              style: TextStyle(
-                color: blueColor,
-                fontSize: 9,
-                fontWeight: FontWeight.w500,
+  void _showResumeDialog() {
+    final fileName = "${widget.applicant.name.replaceAll(" ", "_")}_Resume.pdf";
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+        title: Row(
+          children: [
+            Icon(Icons.description, color: blueColor),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                fileName,
+                style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: navyColor),
               ),
             ),
+          ],
+        ),
+        content: SingleChildScrollView(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text("Candidate: ${widget.applicant.name}", style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: navyColor)),
+              Text("Position: ${widget.applicant.position}", style: const TextStyle(fontSize: 11)),
+              Text("Email: ${widget.applicant.email}", style: const TextStyle(fontSize: 11)),
+              Text("Phone: ${widget.applicant.phone}", style: const TextStyle(fontSize: 11)),
+              const SizedBox(height: 8),
+              Text("Experience: ${widget.applicant.experience}", style: const TextStyle(fontSize: 11)),
+              Text("Skills: ${widget.applicant.skills}", style: const TextStyle(fontSize: 11)),
+              if (widget.applicant.coverLetter.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                const Text("Cover Letter:", style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11)),
+                Text(widget.applicant.coverLetter, style: const TextStyle(fontSize: 10)),
+              ],
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text("Close", style: TextStyle(fontSize: 11)),
+          ),
+          ElevatedButton.icon(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: blueColor,
+              foregroundColor: Colors.white,
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            ),
+            icon: const Icon(Icons.download, size: 14),
+            label: const Text("Download", style: TextStyle(fontSize: 11)),
+            onPressed: () {
+              Navigator.pop(ctx);
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(
+                  content: Text("Downloading $fileName..."),
+                  backgroundColor: blueColor,
+                  duration: const Duration(seconds: 2),
+                ),
+              );
+            },
           ),
         ],
+      ),
+    );
+  }
+
+  Widget resumeCard() {
+    return GestureDetector(
+      onTap: _showResumeDialog,
+      child: Container(
+        margin: const EdgeInsets.fromLTRB(12, 9, 12, 0),
+        padding: const EdgeInsets.symmetric(
+          horizontal: 10,
+          vertical: 8,
+        ),
+        decoration: BoxDecoration(
+          color: const Color(0xFFF8FAFC),
+          borderRadius: BorderRadius.circular(5),
+          border: Border.all(color: borderColor),
+        ),
+        child: Row(
+          children: [
+            Icon(
+              Icons.insert_drive_file_outlined,
+              color: blueColor,
+              size: 19,
+            ),
+            const SizedBox(width: 9),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    "${widget.applicant.name.replaceAll(" ", "_")}_Resume.pdf",
+                    style: TextStyle(
+                      color: navyColor,
+                      fontSize: 9,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    "1.4 MB • PDF Document",
+                    style: TextStyle(
+                      color: greyColor,
+                      fontSize: 8,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            InkWell(
+              onTap: _showResumeDialog,
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 9,
+                  vertical: 5,
+                ),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(4),
+                  border: Border.all(color: borderColor),
+                ),
+                child: Text(
+                  "View / Download",
+                  style: TextStyle(
+                    color: blueColor,
+                    fontSize: 9,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

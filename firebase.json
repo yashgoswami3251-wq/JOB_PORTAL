@@ -1,0 +1,32 @@
+{
+  "flutter": {
+    "platforms": {
+      "android": {
+        "default": {
+          "projectId": "job-portal-1a4ff",
+          "appId": "1:940304630056:android:99d5ab70d86b28b966901d",
+          "fileOutput": "android/app/google-services.json"
+        }
+      },
+      "dart": {
+        "lib/firebase_options.dart": {
+          "projectId": "job-portal-1a4ff",
+          "configurations": {
+            "android": "1:940304630056:android:99d5ab70d86b28b966901d",
+            "web": "1:940304630056:web:39d2af3374a42bcc66901d",
+            "windows": "1:940304630056:web:0457c3c5bc56553466901d"
+          }
+        }
+      }
+    }
+  },
+  "auth": {
+    "providers": {
+      "emailPassword": true
+    }
+  },
+  "firestore": {
+    "rules": "firestore.rules",
+    "indexes": "firestore.indexes.json"
+  }
+}

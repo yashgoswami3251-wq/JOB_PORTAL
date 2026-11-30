@@ -3,6 +3,7 @@ import 'package:job_portal/Employe_side/profile.dart';
 
 import '../User_side/login.dart';
 import '../references/reference.dart';
+import '../services/auth_service.dart';
 
 class EMPSettingsPage extends StatefulWidget {
   const EMPSettingsPage({super.key});
@@ -75,15 +76,18 @@ class _SettingsPageState extends State<EMPSettingsPage> {
               ),
             ),
             TextButton(
-              onPressed: () {
+              onPressed: () async {
                 Navigator.pop(context);
-
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                    builder: (context) => MyApp(),
-                  ),
-                );
+                await AuthService().signOut();
+                if (context.mounted) {
+                  Navigator.pushAndRemoveUntil(
+                    context,
+                    MaterialPageRoute(
+                      builder: (context) => const LoginPage(),
+                    ),
+                    (route) => false,
+                  );
+                }
               },
               child: Text(
                 "Logout",
@@ -871,64 +875,6 @@ class _SettingsPageState extends State<EMPSettingsPage> {
             ),
           ),
         ],
-      ),
-    );
-  }
-
-  Widget _buildNavItem({
-    required int index,
-    required IconData icon,
-    required IconData activeIcon,
-    required String label,
-  }) {
-    final bool isSelected = selectedIndex == index;
-
-    return Expanded(
-      child: GestureDetector(
-        onTap: () {
-          onBottomNavigationTap(index);
-        },
-        behavior: HitTestBehavior.opaque,
-        child: Center(
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 200),
-            width: 62,
-            height: 48,
-            decoration: BoxDecoration(
-              color: isSelected
-                  ? avatarColor
-                  : Colors.transparent,
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Icon(
-                  isSelected ? activeIcon : icon,
-                  color: isSelected
-                      ? Colors.white
-                      : Colors.white70,
-                  size: 19,
-                ),
-                const SizedBox(height: 3),
-                Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: isSelected
-                        ? Colors.white
-                        : Colors.white70,
-                    fontSize: 8,
-                    fontWeight: isSelected
-                        ? FontWeight.w500
-                        : FontWeight.normal,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
       ),
     );
   }

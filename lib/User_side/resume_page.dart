@@ -170,7 +170,7 @@ class ResumePage extends StatelessWidget {
                                 children: [
 
                                   Text(
-                                    "Rahul_Sharma_Resume.pdf",
+                                    "Resume.pdf",
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
 

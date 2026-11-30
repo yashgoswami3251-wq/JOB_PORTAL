@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
 import '../references/reference.dart';
+import '../services/auth_service.dart';
+import '../services/firestore_service.dart';
 
 class EditProfilePage extends StatefulWidget {
-  const EditProfilePage({super.key});
+  final Map<String, dynamic>? initialProfile;
+  const EditProfilePage({super.key, this.initialProfile});
 
   @override
   State<EditProfilePage> createState() => _EditProfilePageState();
@@ -10,52 +13,98 @@ class EditProfilePage extends StatefulWidget {
 
 class _EditProfilePageState extends State<EditProfilePage> {
   final GlobalKey<FormState> _formKey = GlobalKey<FormState>();
+  bool _isLoading = false;
 
-  final TextEditingController recruiterNameController =
-  TextEditingController(text: 'Priya Mehta');
+  late final TextEditingController recruiterNameController;
+  late final TextEditingController emailController;
+  late final TextEditingController mobileController;
+  late final TextEditingController designationController;
+  late final TextEditingController locationController;
 
-  final TextEditingController emailController =
-  TextEditingController(text: 'priya@techsolutions.com');
+  late final TextEditingController companyNameController;
+  late final TextEditingController industryController;
+  late final TextEditingController companySizeController;
+  late final TextEditingController companyDescriptionController;
+  late final TextEditingController websiteController;
+  late final TextEditingController companyEmailController;
+  late final TextEditingController companyPhoneController;
+  late final TextEditingController companyAddressController;
 
-  final TextEditingController mobileController =
-  TextEditingController(text: '+91 98765 12345');
+  @override
+  void initState() {
+    super.initState();
+    final p = widget.initialProfile;
+    recruiterNameController = TextEditingController(
+      text: p?['contactPerson']?.toString() ?? p?['fullName']?.toString() ?? '',
+    );
+    emailController = TextEditingController(
+      text: p?['email']?.toString() ?? AuthService().currentUser?.email ?? '',
+    );
+    mobileController = TextEditingController(
+      text: p?['phone']?.toString() ?? p?['mobile']?.toString() ?? '',
+    );
+    designationController = TextEditingController(
+      text: p?['designation']?.toString() ?? '',
+    );
+    locationController = TextEditingController(
+      text: p?['location']?.toString() ?? '',
+    );
 
-  final TextEditingController designationController =
-  TextEditingController(text: 'Senior HR Manager');
+    companyNameController = TextEditingController(
+      text: p?['companyName']?.toString() ?? p?['fullName']?.toString() ?? '',
+    );
+    industryController = TextEditingController(
+      text: p?['industry']?.toString() ?? '',
+    );
+    companySizeController = TextEditingController(
+      text: p?['companySize']?.toString() ?? '',
+    );
+    companyDescriptionController = TextEditingController(
+      text: p?['aboutCompany']?.toString() ?? p?['bio']?.toString() ?? '',
+    );
+    websiteController = TextEditingController(
+      text: p?['website']?.toString() ?? '',
+    );
+    companyEmailController = TextEditingController(
+      text: p?['companyEmail']?.toString() ?? p?['email']?.toString() ?? '',
+    );
+    companyPhoneController = TextEditingController(
+      text: p?['companyPhone']?.toString() ?? p?['phone']?.toString() ?? '',
+    );
+    companyAddressController = TextEditingController(
+      text: p?['companyAddress']?.toString() ?? p?['location']?.toString() ?? '',
+    );
 
-  final TextEditingController locationController =
-  TextEditingController(text: 'Mumbai, Maharashtra');
+    if (p == null) {
+      _loadProfileAsync();
+    }
+  }
 
-  final TextEditingController companyNameController =
-  TextEditingController(text: 'TechSolutions Pvt Ltd');
-
-  final TextEditingController industryController =
-  TextEditingController(text: 'Information Technology');
-
-  final TextEditingController companySizeController =
-  TextEditingController(text: '250-500 Employees');
-
-  final TextEditingController companyDescriptionController =
-  TextEditingController(
-    text: 'TechSolutions Pvt Ltd is an enterprise-oriented technology '
-        'consultancy delivering innovative technology integrations, '
-        'cognitive processing models, and modular software layers '
-        'to international corporate clients.',
-  );
-
-  final TextEditingController websiteController =
-  TextEditingController(text: 'www.techsolutions.com');
-
-  final TextEditingController companyEmailController =
-  TextEditingController(text: 'info@techsolutions.com');
-
-  final TextEditingController companyPhoneController =
-  TextEditingController(text: '+91 22 1234 5678');
-
-  final TextEditingController companyAddressController =
-  TextEditingController(
-    text: '123 Tech Park, Andheri East, Mumbai\n400069',
-  );
+  Future<void> _loadProfileAsync() async {
+    final uid = AuthService().currentUser?.uid;
+    if (uid == null) return;
+    final profile = await AuthService().getUserProfile(uid);
+    if (profile != null && mounted) {
+      setState(() {
+        if (profile['contactPerson'] != null || profile['fullName'] != null) {
+          recruiterNameController.text =
+              profile['contactPerson']?.toString() ?? profile['fullName']?.toString() ?? '';
+        }
+        if (profile['email'] != null) emailController.text = profile['email']?.toString() ?? '';
+        if (profile['phone'] != null || profile['mobile'] != null) {
+          mobileController.text = profile['phone']?.toString() ?? profile['mobile']?.toString() ?? '';
+        }
+        if (profile['location'] != null) locationController.text = profile['location']?.toString() ?? '';
+        if (profile['companyName'] != null) companyNameController.text = profile['companyName']?.toString() ?? '';
+        if (profile['industry'] != null) industryController.text = profile['industry']?.toString() ?? '';
+        if (profile['companySize'] != null) companySizeController.text = profile['companySize']?.toString() ?? '';
+        if (profile['aboutCompany'] != null) {
+          companyDescriptionController.text = profile['aboutCompany']?.toString() ?? '';
+        }
+        if (profile['website'] != null) websiteController.text = profile['website']?.toString() ?? '';
+      });
+    }
+  }
 
   @override
   void dispose() {
@@ -510,7 +559,7 @@ class _EditProfilePageState extends State<EditProfilePage> {
       width: double.infinity,
       height: 31,
       child: ElevatedButton(
-        onPressed: _saveProfile,
+        onPressed: _isLoading ? null : _saveProfile,
         style: ElevatedButton.styleFrom(
           backgroundColor: bottomColor,
           foregroundColor: Colors.white,
@@ -520,13 +569,19 @@ class _EditProfilePageState extends State<EditProfilePage> {
             borderRadius: BorderRadius.circular(4),
           ),
         ),
-        child: const Text(
-          'Save Changes',
-          style: TextStyle(
-            fontSize: 8,
-            fontWeight: FontWeight.w500,
-          ),
-        ),
+        child: _isLoading
+            ? const SizedBox(
+                height: 14,
+                width: 14,
+                child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+              )
+            : const Text(
+                'Save Changes',
+                style: TextStyle(
+                  fontSize: 8,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
       ),
     );
   }
@@ -637,21 +692,69 @@ class _EditProfilePageState extends State<EditProfilePage> {
     );
   }
 
-  void _saveProfile() {
+  Future<void> _saveProfile() async {
     FocusScope.of(context).unfocus();
 
     if (_formKey.currentState!.validate()) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: const Text(
-            'Profile updated successfully',
-            style: TextStyle(fontSize: 12),
+      setState(() => _isLoading = true);
+      try {
+        final uid = AuthService().currentUser?.uid;
+        if (uid != null) {
+          String website = websiteController.text.trim();
+          if (website.isNotEmpty &&
+              !website.startsWith('http://') &&
+              !website.startsWith('https://')) {
+            website = 'https://$website';
+          }
+
+          final updatedData = <String, dynamic>{
+            'companyName': companyNameController.text.trim(),
+            'contactPerson': recruiterNameController.text.trim(),
+            'fullName': recruiterNameController.text.trim().isNotEmpty
+                ? recruiterNameController.text.trim()
+                : companyNameController.text.trim(),
+            'email': emailController.text.trim(),
+            'phone': mobileController.text.trim(),
+            'mobile': mobileController.text.trim(),
+            'location': locationController.text.trim(),
+            'industry': industryController.text.trim(),
+            'companySize': companySizeController.text.trim(),
+            'aboutCompany': companyDescriptionController.text.trim(),
+            'website': website,
+            'role': 'employer',
+            'status': 'Active',
+          };
+
+          await FirestoreService().updateUserProfile(uid, updatedData);
+        }
+
+        if (!mounted) return;
+        setState(() => _isLoading = false);
+
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: const Text(
+              'Profile updated successfully in Firestore',
+              style: TextStyle(fontSize: 12),
+            ),
+            backgroundColor: Colors.green.shade700,
+            behavior: SnackBarBehavior.floating,
+            duration: const Duration(seconds: 2),
           ),
-          backgroundColor: bottomColor,
-          behavior: SnackBarBehavior.floating,
-          duration: const Duration(seconds: 2),
-        ),
-      );
+        );
+
+        Navigator.pop(context);
+      } catch (e) {
+        if (!mounted) return;
+        setState(() => _isLoading = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Failed to update profile: $e'),
+            backgroundColor: Colors.red.shade700,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
     }
   }
 

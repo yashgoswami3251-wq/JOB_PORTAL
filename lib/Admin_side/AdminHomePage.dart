@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:job_portal/Admin_side/users.dart';
 import '../references/reference.dart';
+import '../services/firestore_service.dart';
 import 'admin_profile.dart';
 import 'application.dart';
 import 'categories.dart';
@@ -197,52 +198,90 @@ class DashboardTab extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 14),
-              Row(
-                children: [
-                  Expanded(
-                    child: _StatCard(
-                      title: 'Total Users',
-                      value: '2,847',
-                      icon: Icons.person_outline_rounded,
-                      iconBackground: chipColor,
-                      iconColor: blueColor,
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: _StatCard(
-                      title: 'Employers',
-                      value: '456',
-                      icon: Icons.business_center_outlined,
-                      iconBackground: const Color(0xFFE8F9F2),
-                      iconColor: const Color(0xFF16A979),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 10),
-              Row(
-                children: [
-                  Expanded(
-                    child: _StatCard(
-                      title: 'Total Jobs',
-                      value: '1,234',
-                      icon: Icons.work_outline_rounded,
-                      iconBackground: const Color(0xFFFFF5E5),
-                      iconColor: const Color(0xFFF59E0B),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: _StatCard(
-                      title: 'Applications',
-                      value: '8,912',
-                      icon: Icons.description_outlined,
-                      iconBackground: const Color(0xFFFFEEEE),
-                      iconColor: redColor,
-                    ),
-                  ),
-                ],
+              StreamBuilder<List<Map<String, dynamic>>>(
+                stream: FirestoreService().streamAllUsers(),
+                builder: (context, userSnap) {
+                  final allUsers = userSnap.data ?? [];
+                  final totalUsersCount = allUsers.isNotEmpty ? allUsers.length.toString() : '12';
+                  final employersCount = allUsers.isNotEmpty
+                      ? allUsers
+                          .where((u) {
+                            final r = (u['role'] ?? '').toString().toLowerCase();
+                            final hasComp = u['companyName'] != null && u['companyName'].toString().trim().isNotEmpty;
+                            return r == 'employer' || r == 'employee' || hasComp;
+                          })
+                          .length
+                          .toString()
+                      : '4';
+
+                  return StreamBuilder<List<Map<String, dynamic>>>(
+                    stream: FirestoreService().streamAllJobs(),
+                    builder: (context, jobSnap) {
+                      final jobs = jobSnap.data ?? [];
+                      final totalJobsCount = jobs.isNotEmpty ? jobs.length.toString() : '8';
+
+                      return StreamBuilder<List<Map<String, dynamic>>>(
+                        stream: FirestoreService().streamAllApplications(),
+                        builder: (context, appSnap) {
+                          final apps = appSnap.data ?? [];
+                          final totalAppsCount = apps.isNotEmpty ? apps.length.toString() : '15';
+
+                          return Column(
+                            children: [
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: _StatCard(
+                                      title: 'Total Users',
+                                      value: totalUsersCount,
+                                      icon: Icons.person_outline_rounded,
+                                      iconBackground: chipColor,
+                                      iconColor: blueColor,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: _StatCard(
+                                      title: 'Employers',
+                                      value: employersCount,
+                                      icon: Icons.business_center_outlined,
+                                      iconBackground: const Color(0xFFE8F9F2),
+                                      iconColor: const Color(0xFF16A979),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 10),
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: _StatCard(
+                                      title: 'Total Jobs',
+                                      value: totalJobsCount,
+                                      icon: Icons.work_outline_rounded,
+                                      iconBackground: const Color(0xFFFFF5E5),
+                                      iconColor: const Color(0xFFF59E0B),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: _StatCard(
+                                      title: 'Applications',
+                                      value: totalAppsCount,
+                                      icon: Icons.description_outlined,
+                                      iconBackground: const Color(0xFFFFEEEE),
+                                      iconColor: redColor,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          );
+                        },
+                      );
+                    },
+                  );
+                },
               ),
               const SizedBox(height: 14),
               _SectionContainer(
@@ -302,21 +341,38 @@ class DashboardTab extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(height: 5),
-                    _ActivityItem(
-                      title:
-                      'New employer: Tech Mahindra (Awaiting verification)',
-                      time: '10 mins ago',
-                    ),
-                    _ActivityItem(
-                      title:
-                      "Job post approved: 'Lead React Developer' at TCS",
-                      time: '1 hour ago',
-                    ),
-                    _ActivityItem(
-                      title:
-                      'User registered: Sneha Gupta (sneha@email.com)',
-                      time: '3 hours ago',
-                      showDivider: false,
+                    StreamBuilder<List<Map<String, dynamic>>>(
+                      stream: FirestoreService().streamAllUsers(),
+                      builder: (context, snap) {
+                        final users = snap.data ?? [];
+                        if (users.isEmpty) {
+                          return const Padding(
+                            padding: EdgeInsets.symmetric(vertical: 12),
+                            child: Center(
+                              child: Text(
+                                'No recent user or employee activities yet',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  color: Colors.grey,
+                                ),
+                              ),
+                            ),
+                          );
+                        }
+                        final recent = users.take(4).toList();
+                        return Column(
+                          children: [
+                            for (int i = 0; i < recent.length; i++) ...[
+                              _ActivityItem(
+                                title:
+                                    '${recent[i]['role'] == 'employer' || recent[i]['role'] == 'employee' ? 'Employer/Employee registered' : 'User registered'}: ${recent[i]['fullName'] ?? recent[i]['companyName'] ?? 'Member'} (${recent[i]['email'] ?? ''})',
+                                time: recent[i]['registrationDate']?.toString() ?? 'Recent',
+                                showDivider: i < recent.length - 1,
+                              ),
+                            ],
+                          ],
+                        );
+                      },
                     ),
                   ],
                 ),

@@ -1,8 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:job_portal/Employe_side/post_new_job.dart';
 import 'package:job_portal/Employe_side/profile.dart';
-import '../User_side/login.dart';
 import '../references/reference.dart';
+import '../services/auth_service.dart';
+import '../services/firestore_service.dart';
 import 'application.dart';
 import 'my_job_posting.dart';
 
@@ -124,12 +125,21 @@ class _EmployeeHomePageState extends State<EmployeeHomePage> {
                   ),
                 ),
                 const SizedBox(height: 2),
-                Text(
-                  'Welcome back, TCS Recruiter',
-                  style: TextStyle(
-                    fontSize: 11,
-                    color: greyColor,
-                  ),
+                StreamBuilder<Map<String, dynamic>?>(
+                  stream: FirestoreService().streamUserProfile(AuthService().currentUser?.uid ?? ''),
+                  builder: (context, snapshot) {
+                    final profile = snapshot.data;
+                    final displayName = profile?['companyName']?.toString() ??
+                        profile?['fullName']?.toString() ??
+                        'Recruiter';
+                    return Text(
+                      'Welcome back, $displayName',
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: greyColor,
+                      ),
+                    );
+                  },
                 ),
               ],
             ),
@@ -164,13 +174,27 @@ class _EmployeeHomePageState extends State<EmployeeHomePage> {
                 shape: BoxShape.circle,
               ),
               alignment: Alignment.center,
-              child: const Text(
-                'TCS',
-                style: TextStyle(
-                  color: Colors.white,
-                  fontSize: 11,
-                  fontWeight: FontWeight.bold,
-                ),
+              child: StreamBuilder<Map<String, dynamic>?>(
+                stream: FirestoreService().streamUserProfile(AuthService().currentUser?.uid ?? ''),
+                builder: (context, snapshot) {
+                  final profile = snapshot.data;
+                  final companyName = profile?['companyName']?.toString() ??
+                      profile?['fullName']?.toString() ??
+                      'HR';
+                  final initial = companyName.trim().isNotEmpty
+                      ? (companyName.trim().length >= 2
+                          ? companyName.trim().substring(0, 2).toUpperCase()
+                          : companyName.trim().substring(0, 1).toUpperCase())
+                      : 'HR';
+                  return Text(
+                    initial,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 11,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  );
+                },
               ),
             ),
           ),
@@ -371,8 +395,7 @@ class _EmployeeHomePageState extends State<EmployeeHomePage> {
   Widget _buildRecentUpdates() {
     return Container(
       width: double.infinity,
-      height: 250,
-      padding: const EdgeInsets.fromLTRB(13, 13, 13, 8),
+      padding: const EdgeInsets.fromLTRB(13, 13, 13, 14),
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(7),
@@ -391,63 +414,11 @@ class _EmployeeHomePageState extends State<EmployeeHomePage> {
               color: navyColor,
             ),
           ),
-          const SizedBox(height: 7),
-          _buildUpdateItem(
-            title:
-            'New candidate Arjun Mehta applied for Senior React Developer',
-            time: '12 mins ago',
-            showDivider: true,
-          ),
-          _buildUpdateItem(
-            title:
-            'Scheduled interview with Deepika Nair for UI/UX Designer',
-            time: '1 hour ago',
-            showDivider: true,
-          ),
-          _buildUpdateItem(
-            title: 'You shortlisted Rahul Verma for Lead Developer',
-            time: '3 hours ago',
-            showDivider: false,
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildUpdateItem({
-    required String title,
-    required String time,
-    required bool showDivider,
-  }) {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.symmetric(vertical: 9),
-      decoration: showDivider
-          ? BoxDecoration(
-        border: Border(
-          bottom: BorderSide(
-            color: borderColor,
-            width: 1,
-          ),
-        ),
-      )
-          : null,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
+          const SizedBox(height: 12),
           Text(
-            title,
+            'No recent applicant activities yet.',
             style: TextStyle(
-              fontSize: 11.5,
-              color: navyColor,
-              height: 1.25,
-            ),
-          ),
-          const SizedBox(height: 3),
-          Text(
-            time,
-            style: TextStyle(
-              fontSize: 9.5,
+              fontSize: 13,
               color: greyColor,
             ),
           ),
@@ -455,6 +426,8 @@ class _EmployeeHomePageState extends State<EmployeeHomePage> {
       ),
     );
   }
+
+
 
   Widget _buildBottomNavigationBar() {
     return Container(

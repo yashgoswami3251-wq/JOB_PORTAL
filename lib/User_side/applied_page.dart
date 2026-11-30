@@ -1,8 +1,10 @@
 
+import 'dart:async';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
-import 'package:job_portal/User_side/profile.dart';
 
 import '../references/reference.dart';
+import '../services/firestore_service.dart';
 
 class AppliedPages extends StatefulWidget {
   final Map<String, dynamic>? appliedJob;
@@ -18,6 +20,8 @@ class AppliedPages extends StatefulWidget {
 
 class _AppliedPagesState extends State<AppliedPages> {
   int selectedFilter = 0;
+  StreamSubscription? _sub;
+  List<Map<String, dynamic>> _firestoreApps = [];
 
   late List<Map<String, dynamic>> applications;
 
@@ -25,52 +29,47 @@ class _AppliedPagesState extends State<AppliedPages> {
   void initState() {
     super.initState();
 
-    applications = [
-      {
-        "shortName": "TCS",
-        "company": "TCS",
-        "title": "Senior React Developer",
-        "date": "Jan 22, 2024",
-        "status": "Applied",
-        "companyColor": const Color(0xFF2864E8),
-        "companyBackground": const Color(0xFFEFF5FF),
-        "statusColor": const Color(0xFF1D4ED8),
-        "statusBackground": const Color(0xFFDCEAFF),
-      },
-      {
-        "shortName": "INF",
-        "company": "Infosys",
-        "title": "UI/UX Designer",
-        "date": "Jan 25, 2024",
-        "status": "Interview Scheduled",
-        "companyColor": const Color(0xFF8B5CF6),
-        "companyBackground": const Color(0xFFF3EEFF),
-        "statusColor": const Color(0xFF008A3E),
-        "statusBackground": const Color(0xFFDDF8E8),
-      },
-      {
-        "shortName": "WIP",
-        "company": "Wipro",
-        "title": "Data Analyst",
-        "date": "Feb 1, 2024",
-        "status": "Shortlisted",
-        "companyColor": const Color(0xFF00A878),
-        "companyBackground": const Color(0xFFE8F8F3),
-        "statusColor": const Color(0xFFE77B00),
-        "statusBackground": const Color(0xFFFFF0BF),
-      },
-      {
-        "shortName": "HCL",
-        "company": "HCL",
-        "title": "Backend Developer",
-        "date": "Feb 5, 2024",
-        "status": "Applied",
-        "companyColor": const Color(0xFFFF3B30),
-        "companyBackground": const Color(0xFFFFEEEE),
-        "statusColor": const Color(0xFF1D4ED8),
-        "statusBackground": const Color(0xFFDCEAFF),
-      },
-    ];
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    if (uid != null) {
+      _sub = FirestoreService().streamUserApplications(uid).listen((remote) {
+        if (mounted) {
+          setState(() {
+            _firestoreApps = remote.map((a) {
+              final comp = a["company"]?.toString() ?? "Company";
+              final short = a["shortName"] ?? (comp.length > 3 ? comp.substring(0, 3).toUpperCase() : comp.toUpperCase());
+              final status = a["status"]?.toString() ?? "Applied";
+
+              Color statusColor = const Color(0xFF1D4ED8);
+              Color statusBg = const Color(0xFFDCEAFF);
+              if (status == "Interview Scheduled") {
+                statusColor = const Color(0xFF008A3E);
+                statusBg = const Color(0xFFDDF8E8);
+              } else if (status == "Shortlisted") {
+                statusColor = const Color(0xFFE77B00);
+                statusBg = const Color(0xFFFFF0BF);
+              } else if (status == "Rejected") {
+                statusColor = const Color(0xFFDC2626);
+                statusBg = const Color(0xFFFEE2E2);
+              }
+
+              return {
+                "shortName": short,
+                "company": comp,
+                "title": a["title"] ?? a["jobTitle"] ?? "Position",
+                "date": a["date"] ?? a["appliedDate"] ?? "Recent",
+                "status": status,
+                "companyColor": const Color(0xFF2864E8),
+                "companyBackground": const Color(0xFFEFF5FF),
+                "statusColor": statusColor,
+                "statusBackground": statusBg,
+              };
+            }).toList();
+          });
+        }
+      });
+    }
+
+    applications = [];
 
     if (widget.appliedJob != null) {
       final job = widget.appliedJob!;
@@ -89,19 +88,27 @@ class _AppliedPagesState extends State<AppliedPages> {
     }
   }
 
+  @override
+  void dispose() {
+    _sub?.cancel();
+    super.dispose();
+  }
+
+  List<Map<String, dynamic>> get allApplications => _firestoreApps;
+
   List<Map<String, dynamic>> get filteredApplications {
     if (selectedFilter == 0) {
-      return applications;
+      return allApplications;
     }
 
     if (selectedFilter == 1) {
-      return applications
+      return allApplications
           .where((application) => application["status"] == "Applied")
           .toList();
     }
 
     if (selectedFilter == 2) {
-      return applications
+      return allApplications
           .where(
             (application) =>
         application["status"] == "Interview Scheduled",
@@ -110,12 +117,12 @@ class _AppliedPagesState extends State<AppliedPages> {
     }
 
     if (selectedFilter == 3) {
-      return applications
+      return allApplications
           .where((application) => application["status"] == "Shortlisted")
           .toList();
     }
 
-    return applications;
+    return allApplications;
   }
 
   @override

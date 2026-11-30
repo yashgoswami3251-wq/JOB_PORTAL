@@ -1,6 +1,8 @@
 
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import '../references/reference.dart';
+import '../services/auth_service.dart';
 
 class ChangePasswordPage extends StatefulWidget {
   const ChangePasswordPage({super.key});
@@ -129,16 +131,25 @@ class _ChangePasswordPageState extends State<ChangePasswordPage> {
     if (!_formKey.currentState!.validate()) return;
 
     setState(() => isLoading = true);
-    await Future.delayed(const Duration(milliseconds: 500));
+    final email = emailController.text.trim();
 
-    if (!mounted) return;
-
-    setState(() {
-      isLoading = false;
-      currentStep = 1;
-    });
-
-    showMessage('Demo OTP: $demoOtp. No email was sent.');
+    try {
+      await AuthService().sendPasswordResetEmail(email);
+      if (!mounted) return;
+      setState(() {
+        isLoading = false;
+        currentStep = 1;
+      });
+      showMessage('Password reset email sent! Please check your inbox.');
+    } on FirebaseAuthException catch (e) {
+      if (!mounted) return;
+      setState(() => isLoading = false);
+      showMessage(e.message ?? 'Failed to send password reset email.', error: true);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => isLoading = false);
+      showMessage('Error: ${e.toString()}', error: true);
+    }
   }
 
   void verifyOtp() {

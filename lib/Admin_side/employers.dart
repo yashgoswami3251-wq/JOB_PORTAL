@@ -1,5 +1,7 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import '../references/reference.dart';
+import '../services/firestore_service.dart';
 import 'admin_profile.dart';
 import 'edit_employe.dart';
 import 'employe_detail.dart';
@@ -16,63 +18,7 @@ class _EmployersPageState extends State<EmployersPage> {
 
   String _searchText = '';
 
-  final List<Map<String, dynamic>> employers = [
-    {
-      'name': 'TechSolutions Pvt Ltd',
-      'contact': 'Raj Kumar',
-      'postedJobs': 12,
-      'status': 'Active',
-      'logo': 'T',
-      'email': 'hr@techsolutions.com',
-      'phone': '+91 98765 43210',
-      'location': 'Ahmedabad, India',
-      'companyType': 'Enterprise Employer',
-    },
-    {
-      'name': 'InfoByte Systems',
-      'contact': 'Priya Sharma',
-      'postedJobs': 8,
-      'status': 'Active',
-      'logo': 'I',
-      'email': 'hr@infobyte.com',
-      'phone': '+91 98765 12345',
-      'location': 'Bangalore, India',
-      'companyType': 'Corporate Employer',
-    },
-    {
-      'name': 'Wipro',
-      'contact': 'HR Team',
-      'postedJobs': 22,
-      'status': 'Pending',
-      'logo': 'W',
-      'email': 'hr@wipro.com',
-      'phone': '+91 80 2844 0011',
-      'location': 'Bangalore, India',
-      'companyType': 'Enterprise Employer',
-    },
-    {
-      'name': 'Tech Mahindra',
-      'contact': 'Verification Officer',
-      'postedJobs': 15,
-      'status': 'Blocked',
-      'logo': 'T',
-      'email': 'hr@techmahindra.com',
-      'phone': '+91 20 6601 8100',
-      'location': 'Pune, India',
-      'companyType': 'Enterprise Employer',
-    },
-    {
-      'name': 'Tata Consultancy Services',
-      'contact': 'HR Department',
-      'postedJobs': 45,
-      'status': 'Active',
-      'logo': 'TCS',
-      'email': 'hr@tcs.com',
-      'phone': '+91 22 6778 9999',
-      'location': 'Mumbai, India',
-      'companyType': 'Enterprise Employer',
-    },
-  ];
+  final List<Map<String, dynamic>> employers = [];
 
   @override
   void initState() {
@@ -231,77 +177,115 @@ class _EmployersPageState extends State<EmployersPage> {
   }
 
   Widget _buildEmployerList() {
-    final list = filteredEmployers;
+    return StreamBuilder<List<Map<String, dynamic>>>(
+      stream: FirestoreService().streamEmployers(),
+      builder: (context, snapshot) {
+        if (snapshot.connectionState == ConnectionState.waiting && !snapshot.hasData) {
+          return const Center(child: CircularProgressIndicator());
+        }
 
-    return Column(
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(12, 12, 12, 8),
-          child: Container(
-            height: 38,
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(6),
-              border: Border.all(
-                color: borderColor,
-              ),
-            ),
-            child: TextField(
-              controller: _searchController,
-              style: TextStyle(
-                fontSize: 11,
-                color: navyColor,
-              ),
-              decoration: InputDecoration(
-                hintText: 'Search employers...',
-                hintStyle: TextStyle(
-                  fontSize: 11,
-                  color: greyColor,
-                ),
-                prefixIcon: Icon(
-                  Icons.circle,
-                  size: 9,
-                  color: greyColor,
-                ),
-                suffixIcon: _searchText.isNotEmpty
-                    ? IconButton(
-                  onPressed: () {
-                    _searchController.clear();
-                  },
-                  icon: Icon(
-                    Icons.close,
-                    size: 16,
-                    color: greyColor,
+        final firestoreList = (snapshot.data ?? []).map((doc) {
+          final name = doc['companyName']?.toString() ?? doc['fullName']?.toString() ?? 'Employer';
+          return <String, dynamic>{
+            'name': name,
+            'contact': doc['contactPerson']?.toString() ?? doc['fullName']?.toString() ?? 'Recruiter',
+            'postedJobs': 0,
+            'status': doc['status']?.toString() ?? 'Active',
+            'logo': name.isNotEmpty ? name.substring(0, 1).toUpperCase() : 'E',
+            'email': doc['email']?.toString() ?? '',
+            'phone': doc['phone']?.toString() ?? doc['mobile']?.toString() ?? '',
+            'location': doc['location']?.toString() ?? '',
+            'companyType': doc['industry']?.toString() ?? 'Corporate Employer',
+            'website': doc['website']?.toString() ?? '',
+            'aboutCompany': doc['aboutCompany']?.toString() ?? '',
+            'id': doc['id']?.toString() ?? doc['uid']?.toString() ?? '',
+          };
+        }).toList();
+
+        final combined = firestoreList;
+
+        final list = _searchText.isEmpty
+            ? combined
+            : combined.where((emp) {
+                final name = emp['name'].toString().toLowerCase();
+                final contact = emp['contact'].toString().toLowerCase();
+                final status = emp['status'].toString().toLowerCase();
+                return name.contains(_searchText) ||
+                    contact.contains(_searchText) ||
+                    status.contains(_searchText);
+              }).toList();
+
+        return Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 12, 12, 8),
+              child: Container(
+                height: 38,
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(6),
+                  border: Border.all(
+                    color: borderColor,
                   ),
-                )
-                    : null,
-                border: InputBorder.none,
-                contentPadding: const EdgeInsets.symmetric(
-                  horizontal: 8,
-                  vertical: 10,
+                ),
+                child: TextField(
+                  controller: _searchController,
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: navyColor,
+                  ),
+                  decoration: InputDecoration(
+                    hintText: 'Search employers...',
+                    hintStyle: TextStyle(
+                      fontSize: 11,
+                      color: greyColor,
+                    ),
+                    prefixIcon: Icon(
+                      Icons.circle,
+                      size: 9,
+                      color: greyColor,
+                    ),
+                    suffixIcon: _searchText.isNotEmpty
+                        ? IconButton(
+                            onPressed: () {
+                              _searchController.clear();
+                            },
+                            icon: Icon(
+                              Icons.close,
+                              size: 16,
+                              color: greyColor,
+                            ),
+                          )
+                        : null,
+                    border: InputBorder.none,
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 10,
+                    ),
+                  ),
                 ),
               ),
             ),
-          ),
-        ),
-        Expanded(
-          child: list.isEmpty
-              ? _buildEmptySearch()
-              : ListView.builder(
-            padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
-            itemCount: list.length,
-            itemBuilder: (context, index) {
-              return _buildEmployerCard(list[index]);
-            },
-          ),
-        ),
-        Padding(
-          padding: const EdgeInsets.only(
-            bottom: 7,
-            top: 2,
-          ),
-        ),
-      ],
+            Expanded(
+              child: list.isEmpty
+                  ? _buildEmptySearch()
+                  : ListView.builder(
+                      padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+                      itemCount: list.length,
+                      itemBuilder: (context, index) {
+                        return _buildEmployerCard(list[index]);
+                      },
+                    ),
+            ),
+            Padding(
+              padding: const EdgeInsets.only(
+                bottom: 7,
+                top: 2,
+              ),
+            ),
+          ],
+        );
+      },
     );
   }
 
@@ -455,7 +439,9 @@ class _EmployersPageState extends State<EmployersPage> {
                             employer: employer,
                           ),
                         ),
-                      );
+                      ).then((_) {
+                        if (mounted) setState(() {});
+                      });
                     },
                     child: Padding(
                       padding: const EdgeInsets.all(3),
@@ -522,6 +508,11 @@ class _EmployersPageState extends State<EmployersPage> {
             ),
             TextButton(
               onPressed: () {
+                final id = employer['id']?.toString();
+                if (id != null && id.isNotEmpty) {
+                  FirebaseFirestore.instance.collection('users').doc(id).delete();
+                  FirebaseFirestore.instance.collection('employees').doc(id).delete();
+                }
                 setState(() {
                   employers.remove(employer);
                 });
@@ -539,48 +530,6 @@ class _EmployersPageState extends State<EmployersPage> {
           ],
         );
       },
-    );
-  }
-
-  Widget _bottomItem({
-    required IconData icon,
-    required String title,
-    required bool selected,
-  }) {
-    return Expanded(
-      child: GestureDetector(
-        onTap: () {},
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Container(
-              padding: const EdgeInsets.symmetric(
-                horizontal: 10,
-                vertical: 4,
-              ),
-              decoration: BoxDecoration(
-                color: selected
-                    ? const Color(0xFF397184)
-                    : Colors.transparent,
-                borderRadius: BorderRadius.circular(5),
-              ),
-              child: Icon(
-                icon,
-                color: Colors.white,
-                size: 19,
-              ),
-            ),
-            const SizedBox(height: 2),
-            Text(
-              title,
-              style: const TextStyle(
-                color: Colors.white,
-                fontSize: 8,
-              ),
-            ),
-          ],
-        ),
-      ),
     );
   }
 }

@@ -39,8 +39,8 @@ class findjobes extends ConsumerWidget {
     }
 
     return jobs.where((job) {
-      return (job['type'] ?? '').toString().trim().toLowerCase() ==
-          requiredType.toLowerCase();
+      final normType = (job['type'] ?? '').toString().replaceAll('-', ' ').trim().toLowerCase();
+      return normType == requiredType.toLowerCase();
     }).toList();
   }
 

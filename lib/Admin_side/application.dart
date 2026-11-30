@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import '../references/reference.dart';
+import '../services/firestore_service.dart';
 import 'admin_profile.dart';
 import 'application_detail.dart';
 import 'application_edit.dart';
@@ -13,49 +15,18 @@ class AppsPage extends StatefulWidget {
 
 class _AppsPageState extends State<AppsPage> {
   String selectedFilter = 'All';
+  final TextEditingController searchController = TextEditingController();
 
-  final List<Map<String, dynamic>> applications = [
-    {
-      'name': 'Amit Patel',
-      'role': 'Senior React Developer',
-      'initials': 'AP',
-      'status': 'Pending',
-      'date': 'Jan 24, 2024',
-      'email': 'amit.patel@email.com',
-      'phone': '+91 98765 43210',
-      'resumeName': 'Amit_Patel_Resume.pdf',
-      'resumeSize': 'PDF • 1.4 MB',
-    },
-    {
-      'name': 'Sneha Reddy',
-      'role': 'UI/UX Designer',
-      'initials': 'SR',
-      'status': 'Reviewed',
-      'date': 'Jan 25, 2024',
-      'email': 'sneha.reddy@email.com',
-      'phone': '+91 98766 54321',
-      'resumeName': 'Sneha_Reddy_Resume.pdf',
-      'resumeSize': 'PDF • 2.1 MB',
-    },
-    {
-      'name': 'Vikram Singh',
-      'role': 'Marketing Manager',
-      'initials': 'VS',
-      'status': 'Rejected',
-      'date': 'Feb 01, 2024',
-      'email': 'vikram.singh@email.com',
-      'phone': '+91 98767 65432',
-      'resumeName': 'Vikram_Singh_Resume.pdf',
-      'resumeSize': 'PDF • 1.8 MB',
-    },
-  ];
+  final List<Map<String, dynamic>> applications = [];
+
+  @override
+  void dispose() {
+    searchController.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
-    final filteredApps = selectedFilter == 'All'
-        ? applications
-        : applications.where((app) => app['status'] == selectedFilter).toList();
-
     return Scaffold(
       backgroundColor: backgroundColor,
       appBar: AppBar(
@@ -126,6 +97,8 @@ class _AppsPageState extends State<AppsPage> {
                 border: Border.all(color: borderColor),
               ),
               child: TextField(
+                controller: searchController,
+                onChanged: (_) => setState(() {}),
                 decoration: InputDecoration(
                   hintText: 'Search applicants...',
                   hintStyle: TextStyle(color: greyColor),
@@ -150,130 +123,235 @@ class _AppsPageState extends State<AppsPage> {
             ),
             const SizedBox(height: 16),
             Expanded(
-              child: ListView.builder(
-                itemCount: filteredApps.length,
-                itemBuilder: (context, index) {
-                  final app = filteredApps[index];
+              child: StreamBuilder<List<Map<String, dynamic>>>(
+                stream: FirestoreService().streamAllApplications(),
+                builder: (context, snapshot) {
+                  final firestoreApps = (snapshot.data ?? []).map((doc) {
+                    final name = doc['fullName']?.toString() ??
+                        doc['applicantName']?.toString() ??
+                        doc['name']?.toString() ??
+                        'Applicant';
+                    final role = doc['role']?.toString() ??
+                        doc['jobTitle']?.toString() ??
+                        doc['title']?.toString() ??
+                        'Applicant';
+                    final status = doc['status']?.toString() ?? 'Pending';
+                    final date = doc['appliedDate']?.toString() ??
+                        doc['date']?.toString() ??
+                        doc['availableDate']?.toString() ??
+                        'Recent';
+                    final email = doc['email']?.toString() ??
+                        doc['applicantEmail']?.toString() ??
+                        '';
+                    final phone = doc['phone']?.toString() ?? '';
+                    final resumeName = doc['resumeName']?.toString() ??
+                        doc['resume']?.toString() ??
+                        'Resume.pdf';
+                    final resumeSize = doc['resumeSize']?.toString() ?? 'PDF • 1.2 MB';
 
-                  return GestureDetector(
-                    onTap: () {
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (context) => ApplicationDetail(
-                            appData: app,
-                          ),
-                        ),
-                      );
-                    },
-                    child: Container(
-                      margin: const EdgeInsets.only(bottom: 16),
-                      padding: const EdgeInsets.all(16),
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: borderColor),
-                      ),
+                    final words = name.trim().split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();
+                    final initials = words.isNotEmpty
+                        ? words.map((w) => w[0]).take(2).join('').toUpperCase()
+                        : 'AP';
+
+                    return <String, dynamic>{
+                      'id': doc['id'] ?? '',
+                      'name': name,
+                      'role': role,
+                      'initials': initials,
+                      'status': status,
+                      'date': date,
+                      'email': email,
+                      'phone': phone,
+                      'resumeName': resumeName,
+                      'resumeSize': resumeSize,
+                      'notes': doc['notes']?.toString() ?? '',
+                    };
+                  }).toList();
+
+                  final query = searchController.text.toLowerCase().trim();
+                  var filteredApps = firestoreApps.where((app) {
+                    if (query.isNotEmpty) {
+                      final nameMatch = (app['name'] as String).toLowerCase().contains(query);
+                      final roleMatch = (app['role'] as String).toLowerCase().contains(query);
+                      if (!nameMatch && !roleMatch) return false;
+                    }
+                    if (selectedFilter != 'All') {
+                      return (app['status'] as String).toLowerCase() == selectedFilter.toLowerCase();
+                    }
+                    return true;
+                  }).toList();
+
+                  if (filteredApps.isEmpty) {
+                    return Center(
                       child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisAlignment: MainAxisAlignment.center,
                         children: [
-                          Row(
-                            children: [
-                              CircleAvatar(
-                                radius: 24,
-                                backgroundColor: avatarColor,
-                                child: Text(
-                                  app['initials'],
-                                  style: const TextStyle(
-                                    color: Colors.white,
-                                    fontWeight: FontWeight.bold,
-                                  ),
-                                ),
+                          Icon(Icons.description_outlined, size: 48, color: greyColor),
+                          const SizedBox(height: 12),
+                          Text(
+                            'No applications found',
+                            style: TextStyle(fontSize: 16, color: greyColor, fontWeight: FontWeight.w500),
+                          ),
+                        ],
+                      ),
+                    );
+                  }
+
+                  return ListView.builder(
+                    itemCount: filteredApps.length,
+                    itemBuilder: (context, index) {
+                      final app = filteredApps[index];
+
+                      return GestureDetector(
+                        onTap: () {
+                          Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (context) => ApplicationDetail(
+                                appData: app,
                               ),
-                              const SizedBox(width: 12),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      app['name'],
-                                      style: TextStyle(
-                                        fontSize: 16,
+                            ),
+                          );
+                        },
+                        child: Container(
+                          margin: const EdgeInsets.only(bottom: 16),
+                          padding: const EdgeInsets.all(16),
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(color: borderColor),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  CircleAvatar(
+                                    radius: 24,
+                                    backgroundColor: avatarColor,
+                                    child: Text(
+                                      app['initials'],
+                                      style: const TextStyle(
+                                        color: Colors.white,
                                         fontWeight: FontWeight.bold,
-                                        color: textColor,
                                       ),
                                     ),
-                                    const SizedBox(height: 2),
-                                    Text(
-                                      app['role'],
-                                      style: TextStyle(
-                                        fontSize: 14,
-                                        color: greyColor,
-                                      ),
+                                  ),
+                                  const SizedBox(width: 12),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          app['name'],
+                                          style: TextStyle(
+                                            fontSize: 16,
+                                            fontWeight: FontWeight.bold,
+                                            color: textColor,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 2),
+                                        Text(
+                                          app['role'],
+                                          style: TextStyle(
+                                            fontSize: 14,
+                                            color: greyColor,
+                                          ),
+                                        ),
+                                      ],
                                     ),
-                                  ],
-                                ),
+                                  ),
+                                  _buildStatusBadge(app['status']),
+                                ],
                               ),
-                              _buildStatusBadge(app['status']),
-                            ],
-                          ),
-                          Padding(
-                            padding: const EdgeInsets.symmetric(
-                              vertical: 12.0,
-                            ),
-                            child: Divider(
-                              color: borderColor,
-                              height: 1,
-                            ),
-                          ),
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              Text(
-                                'Applied: ${app['date']}',
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  color: greyColor,
+                              Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 12.0,
+                                ),
+                                child: Divider(
+                                  color: borderColor,
+                                  height: 1,
                                 ),
                               ),
                               Row(
+                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
                                 children: [
-                                  IconButton(
-                                    icon: Icon(
-                                      Icons.edit_outlined,
-                                      size: 20,
-                                      color: blueColor,
+                                  Text(
+                                    'Applied: ${app['date']}',
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      color: greyColor,
                                     ),
-                                    onPressed: () {
-                                      Navigator.push(
-                                        context,
-                                        MaterialPageRoute(
-                                          builder: (context) =>
-                                              EditApplicationPage(),
-                                        ),
-                                      );
-                                    },
-                                    constraints: const BoxConstraints(),
-                                    padding: const EdgeInsets.all(8),
                                   ),
-                                  const SizedBox(width: 8),
-                                  IconButton(
-                                    icon: Icon(
-                                      Icons.delete_outline,
-                                      size: 20,
-                                      color: redColor,
-                                    ),
-                                    onPressed: () {},
-                                    constraints: const BoxConstraints(),
-                                    padding: const EdgeInsets.all(8),
+                                  Row(
+                                    children: [
+                                      IconButton(
+                                        icon: Icon(
+                                          Icons.edit_outlined,
+                                          size: 20,
+                                          color: blueColor,
+                                        ),
+                                        onPressed: () {
+                                          Navigator.push(
+                                            context,
+                                            MaterialPageRoute(
+                                              builder: (context) =>
+                                                  EditApplicationPage(appData: app),
+                                            ),
+                                          );
+                                        },
+                                        constraints: const BoxConstraints(),
+                                        padding: const EdgeInsets.all(8),
+                                      ),
+                                      const SizedBox(width: 8),
+                                      IconButton(
+                                        icon: Icon(
+                                          Icons.delete_outline,
+                                          size: 20,
+                                          color: redColor,
+                                        ),
+                                        onPressed: () async {
+                                          final docId = app['id']?.toString() ?? '';
+                                          if (docId.isEmpty) return;
+                                          final confirm = await showDialog<bool>(
+                                            context: context,
+                                            builder: (ctx) => AlertDialog(
+                                              title: const Text('Delete Application'),
+                                              content: Text('Are you sure you want to delete application for ${app['name']}?'),
+                                              actions: [
+                                                TextButton(
+                                                  onPressed: () => Navigator.pop(ctx, false),
+                                                  child: const Text('Cancel'),
+                                                ),
+                                                TextButton(
+                                                  onPressed: () => Navigator.pop(ctx, true),
+                                                  child: const Text('Delete', style: TextStyle(color: Colors.red)),
+                                                ),
+                                              ],
+                                            ),
+                                          );
+                                          if (confirm == true) {
+                                            await FirebaseFirestore.instance.collection('applications').doc(docId).delete();
+                                            if (context.mounted) {
+                                              ScaffoldMessenger.of(context).showSnackBar(
+                                                const SnackBar(content: Text('Application deleted successfully')),
+                                              );
+                                            }
+                                          }
+                                        },
+                                        constraints: const BoxConstraints(),
+                                        padding: const EdgeInsets.all(8),
+                                      ),
+                                    ],
                                   ),
                                 ],
                               ),
                             ],
                           ),
-                        ],
-                      ),
-                    ),
+                        ),
+                      );
+                    },
                   );
                 },
               ),

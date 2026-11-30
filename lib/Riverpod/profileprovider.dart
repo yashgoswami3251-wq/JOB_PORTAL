@@ -3,6 +3,8 @@ import 'dart:ui';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
 
+import '../services/firestore_service.dart';
+
 final profileProvider = StateNotifierProvider<ProfileNotifier, UserProfile>((ref) {
   return ProfileNotifier();
 },
@@ -13,6 +15,7 @@ class UserProfile {
   final String email;
   final String mobile;
   final String location;
+  final String registrationDate;
   final String dateOfBirth;
   final String gender;
   final String aboutMe;
@@ -29,6 +32,7 @@ class UserProfile {
     required this.email,
     required this.mobile,
     required this.location,
+    this.registrationDate = "",
     required this.dateOfBirth,
     required this.gender,
     required this.aboutMe,
@@ -46,6 +50,7 @@ class UserProfile {
     String? email,
     String? mobile,
     String? location,
+    String? registrationDate,
     String? dateOfBirth,
     String? gender,
     String? aboutMe,
@@ -62,6 +67,7 @@ class UserProfile {
       email: email ?? this.email,
       mobile: mobile ?? this.mobile,
       location: location ?? this.location,
+      registrationDate: registrationDate ?? this.registrationDate,
       dateOfBirth: dateOfBirth ?? this.dateOfBirth,
       gender: gender ?? this.gender,
       aboutMe: aboutMe ?? this.aboutMe,
@@ -79,29 +85,68 @@ class UserProfile {
 class ProfileNotifier extends StateNotifier<UserProfile> {
   ProfileNotifier() : super(
     UserProfile(
-      fullName: "Yashgiri Gauswami",
-      email: "rahul@email.com",
-      mobile: "+91 98765 43210",
-      location: "Mumbai, Maharashtra",
-      dateOfBirth: "15 August 1996",
-      gender: "Male",
-      aboutMe:
-      "Senior React Developer with a passion for clean code and responsive interfaces.",
-      education: "B.Tech in Computer Science",
-      experience: "4 years",
-      technicalSkills: [
-        "React",
-        "JavaScript",
-        "TypeScript",
-        "Node.js",
-        "Python",
-      ],
-      certifications: "AWS Certified Cloud Practitioner",
-      projects: "E-Commerce React PWA",
-      languages: "English, Hindi",
-      resume: "Yashgiri_Resume.pdf",
+      fullName: "",
+      email: "",
+      mobile: "",
+      location: "",
+      registrationDate: "",
+      dateOfBirth: "",
+      gender: "",
+      aboutMe: "",
+      education: "",
+      experience: "",
+      technicalSkills: [],
+      certifications: "",
+      projects: "",
+      languages: "",
+      resume: "",
     ),
   );
+
+  void loadFromFirestore(Map<String, dynamic> data) {
+    List<String> parsedSkills = [];
+    if (data['technicalSkills'] is List) {
+      parsedSkills = List<String>.from((data['technicalSkills'] as List).map((e) => e.toString().trim()).where((s) => s.isNotEmpty));
+    } else if (data['skills'] is List) {
+      parsedSkills = List<String>.from((data['skills'] as List).map((e) => e.toString().trim()).where((s) => s.isNotEmpty));
+    } else if (data['skillList'] is List) {
+      parsedSkills = List<String>.from((data['skillList'] as List).map((e) => e.toString().trim()).where((s) => s.isNotEmpty));
+    } else if (data['technicalSkills'] is String && data['technicalSkills'].toString().trim().isNotEmpty) {
+      parsedSkills = data['technicalSkills'].toString().split(',').map((e) => e.trim()).where((s) => s.isNotEmpty).toList();
+    } else if (data['skills'] is String && data['skills'].toString().trim().isNotEmpty) {
+      parsedSkills = data['skills'].toString().split(',').map((e) => e.trim()).where((s) => s.isNotEmpty).toList();
+    }
+
+    String regDate = data['registrationDate']?.toString() ?? data['date']?.toString() ?? '';
+    if (regDate.isEmpty && data['createdAt'] != null) {
+      try {
+        final createdAt = data['createdAt'];
+        DateTime dt = createdAt is DateTime ? createdAt : (createdAt as dynamic).toDate();
+        final day = dt.day.toString().padLeft(2, '0');
+        final month = dt.month.toString().padLeft(2, '0');
+        final year = dt.year.toString();
+        regDate = '$day-$month-$year';
+      } catch (_) {}
+    }
+
+    state = state.copyWith(
+      fullName: data['fullName']?.toString() ?? data['name']?.toString() ?? '',
+      email: data['email']?.toString() ?? '',
+      mobile: data['phone']?.toString() ?? data['mobile']?.toString() ?? data['phoneNumber']?.toString() ?? '',
+      location: data['location']?.toString() ?? data['city']?.toString() ?? data['address']?.toString() ?? '',
+      registrationDate: regDate,
+      dateOfBirth: data['dateOfBirth']?.toString() ?? data['dob']?.toString() ?? data['birthDate']?.toString() ?? '',
+      gender: data['gender']?.toString() ?? data['sex']?.toString() ?? '',
+      aboutMe: data['bio']?.toString() ?? data['aboutMe']?.toString() ?? '',
+      education: data['education']?.toString() ?? data['degree']?.toString() ?? data['qualification']?.toString() ?? '',
+      experience: data['experience']?.toString() ?? data['totalExperience']?.toString() ?? data['exp']?.toString() ?? '',
+      technicalSkills: parsedSkills,
+      certifications: data['certifications']?.toString() ?? '',
+      projects: data['projects']?.toString() ?? '',
+      languages: data['languages']?.toString() ?? '',
+      resume: data['resume']?.toString() ?? '',
+    );
+  }
 
   void updateProfile({
     required String fullName,
@@ -161,8 +206,11 @@ final searchqueryprovider = StateProvider<String>((ref) {
 final selectedfilterprovider = StateProvider<int>((ref) {
   return 0;
 });
-final jobsProvider = Provider<List<Map<String, dynamic>>>((ref) {
-  return [
+final firestoreJobsStreamProvider = StreamProvider<List<Map<String, dynamic>>>((ref) {
+  return FirestoreService().streamActiveJobs();
+});
+
+final defaultMockJobs = <Map<String, dynamic>>[
     {
       "shortName": "TCS",
       "companyColor": const Color(0xFF2864E8),
@@ -310,6 +358,10 @@ final jobsProvider = Provider<List<Map<String, dynamic>>>((ref) {
       ],
     },
   ];
+
+final jobsProvider = Provider<List<Map<String, dynamic>>>((ref) {
+  final remoteJobs = ref.watch(firestoreJobsStreamProvider).asData?.value ?? [];
+  return remoteJobs;
 });
 final filteredJobsProvider = Provider<List<Map<String, dynamic>>>((ref) {
 
@@ -321,11 +373,11 @@ final filteredJobsProvider = Provider<List<Map<String, dynamic>>>((ref) {
 
   return jobs.where((job) {
 
-    final title = job["title"].toString().toLowerCase();
+    final title = (job["title"] ?? "").toString().toLowerCase();
 
-    final company = job["company"].toString().toLowerCase();
+    final company = (job["company"] ?? "").toString().toLowerCase();
 
-    final location = job["location"].toString().toLowerCase();
+    final location = (job["location"] ?? "").toString().toLowerCase();
 
     final matchesSearch =
         searchQuery.isEmpty ||
@@ -335,6 +387,8 @@ final filteredJobsProvider = Provider<List<Map<String, dynamic>>>((ref) {
 
     bool matchesFilter = true;
 
+    final normType = (job["type"] ?? "").toString().replaceAll("-", " ").trim().toLowerCase();
+
     // 0 = All Jobs
     if (selectedFilter == 0) {
       matchesFilter = true;
@@ -342,17 +396,17 @@ final filteredJobsProvider = Provider<List<Map<String, dynamic>>>((ref) {
 
     // 1 = Full Time
     else if (selectedFilter == 1) {
-      matchesFilter = job["type"] == "Full Time";
+      matchesFilter = normType == "full time";
     }
 
     // 2 = Part Time
     else if (selectedFilter == 2) {
-      matchesFilter = job["type"] == "Part Time";
+      matchesFilter = normType == "part time";
     }
 
     // 3 = Remote
     else if (selectedFilter == 3) {
-      matchesFilter = job["type"] == "Remote";
+      matchesFilter = normType == "remote";
     }
 
     return matchesSearch && matchesFilter;

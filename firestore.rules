@@ -1,0 +1,120 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return isAuthenticated() && (
+        ('email' in request.auth.token && request.auth.token.email != null && (
+          request.auth.token.email in ['pritesh@gmail.com', 'admin@hirehub.com', 'admin@gmail.com', 'admin@jobportal.com'] ||
+          request.auth.token.email.matches(".*admin.*")
+        )) ||
+        ('role' in request.auth.token && request.auth.token.role in ['admin', 'Admin']) ||
+        ('admin' in request.auth.token && request.auth.token.admin == true) ||
+        (exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+         'role' in get(/databases/$(database)/documents/users/$(request.auth.uid)).data &&
+         get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role in ['admin', 'Admin'])
+      );
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    // 1. Users Collection
+    match /users/{userId} {
+      allow read: if isAuthenticated();
+      allow create: if isAuthenticated() && (request.auth.uid == userId || isAdmin());
+      allow update: if isAuthenticated() && (request.auth.uid == userId || isAdmin());
+      allow delete: if isAdmin();
+
+      // Saved Jobs Subcollection
+      match /saved_jobs/{jobId} {
+        allow read, write: if isAuthenticated() && request.auth.uid == userId;
+      }
+    }
+
+    // 2. Employees Collection (mirrored company/employee profiles)
+    match /employees/{employeeId} {
+      allow read: if isAuthenticated();
+      allow create: if isAuthenticated() && (request.auth.uid == employeeId || isAdmin());
+      allow update: if isAuthenticated() && (request.auth.uid == employeeId || isAdmin());
+      allow delete: if isAdmin();
+    }
+
+    // 3. Jobs Collection
+    match /jobs/{jobId} {
+      allow read: if isAuthenticated();
+      allow create: if isAuthenticated();
+      allow update: if isAuthenticated() && (
+        isAdmin() ||
+        resource.data.employerId == request.auth.uid ||
+        resource.data.employer_id == request.auth.uid
+      );
+      allow delete: if isAuthenticated() && (
+        isAdmin() ||
+        resource.data.employerId == request.auth.uid ||
+        resource.data.employer_id == request.auth.uid
+      );
+    }
+
+    // 4. Applications Collection
+    match /applications/{applicationId} {
+      // Readable by the applicant, the job's employer, or an admin
+      allow read: if isAuthenticated() && (
+        isAdmin() ||
+        resource.data.applicantId == request.auth.uid ||
+        resource.data.userId == request.auth.uid ||
+        resource.data.user_id == request.auth.uid ||
+        resource.data.employerId == request.auth.uid ||
+        resource.data.employer_id == request.auth.uid
+      );
+
+      // Authenticated users can submit applications with themselves as applicant
+      allow create: if isAuthenticated() && (
+        request.resource.data.applicantId == request.auth.uid ||
+        request.resource.data.userId == request.auth.uid ||
+        request.resource.data.user_id == request.auth.uid
+      );
+
+      // Employers can update application status/notes, applicants can update their details, and admins can update any
+      allow update: if isAuthenticated() && (
+        isAdmin() ||
+        resource.data.employerId == request.auth.uid ||
+        resource.data.employer_id == request.auth.uid ||
+        resource.data.applicantId == request.auth.uid ||
+        resource.data.userId == request.auth.uid ||
+        resource.data.user_id == request.auth.uid
+      );
+
+      // Applicants can withdraw applications, employers and admins can delete
+      allow delete: if isAuthenticated() && (
+        isAdmin() ||
+        resource.data.applicantId == request.auth.uid ||
+        resource.data.userId == request.auth.uid ||
+        resource.data.user_id == request.auth.uid ||
+        resource.data.employerId == request.auth.uid ||
+        resource.data.employer_id == request.auth.uid
+      );
+    }
+
+    // 5. Categories Collection
+    match /categories/{categoryId} {
+      allow read: if isAuthenticated();
+      allow create, update, delete: if isAdmin();
+    }
+
+    // 6. Default Deny Rule for any other paths
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

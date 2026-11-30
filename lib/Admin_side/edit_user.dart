@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../references/reference.dart';
+import '../services/firestore_service.dart';
 
 class EditUserPage extends StatefulWidget {
   final Map<String, dynamic> user;
@@ -24,6 +25,7 @@ class _EditUserPageState extends State<EditUserPage> {
 
   late String selectedRole;
   late String selectedStatus;
+  bool isLoading = false;
 
   final List<String> roles = [
     'User',
@@ -82,29 +84,75 @@ class _EditUserPageState extends State<EditUserPage> {
     super.dispose();
   }
 
-  void saveUser() {
+  Future<void> saveUser() async {
     if (!formKey.currentState!.validate()) {
       return;
     }
 
-    final Map<String, dynamic> updatedUser = {
-      ...widget.user,
-      'name': nameController.text.trim(),
-      'email': emailController.text.trim(),
-      'phone': phoneController.text.trim(),
-      'location': locationController.text.trim(),
-      'role': selectedRole,
-      'status': selectedStatus,
-      'bio': bioController.text.trim(),
-      'initials': getInitials(
-        nameController.text.trim(),
-      ),
-    };
+    setState(() => isLoading = true);
 
-    Navigator.pop(
-      context,
-      updatedUser,
-    );
+    final String name = nameController.text.trim();
+    final String email = emailController.text.trim();
+    final String phone = phoneController.text.trim();
+    final String location = locationController.text.trim();
+    final String bio = bioController.text.trim();
+    final String role = selectedRole.toLowerCase();
+    final String status = selectedStatus;
+
+    final id = (widget.user['id'] ?? widget.user['uid'] ?? '').toString();
+
+    try {
+      if (id.isNotEmpty) {
+        await FirestoreService().updateUserProfile(id, {
+          'fullName': name,
+          'name': name,
+          'email': email,
+          'phone': phone,
+          'mobile': phone,
+          'location': location,
+          'role': role,
+          'status': status,
+          'bio': bio,
+          'aboutMe': bio,
+        });
+      }
+
+      if (!mounted) return;
+      setState(() => isLoading = false);
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('User updated successfully!'),
+          backgroundColor: Colors.green,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+
+      final Map<String, dynamic> updatedUser = {
+        ...widget.user,
+        'name': name,
+        'fullName': name,
+        'email': email,
+        'phone': phone,
+        'location': location,
+        'role': selectedRole,
+        'status': selectedStatus,
+        'bio': bio,
+        'initials': getInitials(name),
+      };
+
+      Navigator.pop(context, updatedUser);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => isLoading = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Failed to update user: $e'),
+          backgroundColor: Colors.red,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    }
   }
 
   String getInitials(String name) {
@@ -580,7 +628,7 @@ class _EditUserPageState extends State<EditUserPage> {
                     child: SizedBox(
                       height: 42,
                       child: ElevatedButton(
-                        onPressed: saveUser,
+                        onPressed: isLoading ? null : saveUser,
                         style: ElevatedButton.styleFrom(
                           backgroundColor: blueColor,
                           foregroundColor: Colors.white,
@@ -589,13 +637,22 @@ class _EditUserPageState extends State<EditUserPage> {
                             borderRadius: BorderRadius.circular(6),
                           ),
                         ),
-                        child: const Text(
-                          'Save Changes',
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
+                        child: isLoading
+                            ? const SizedBox(
+                                width: 18,
+                                height: 18,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: Colors.white,
+                                ),
+                              )
+                            : const Text(
+                                'Save Changes',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
                       ),
                     ),
                   ),

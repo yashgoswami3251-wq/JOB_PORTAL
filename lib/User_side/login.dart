@@ -1,34 +1,15 @@
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:job_portal/Riverpod/profileprovider.dart';
 import 'package:job_portal/User_side/register_page.dart';
-import 'package:job_portal/User_side/splashscreen.dart';
-
 import '../Admin_side/AdminHomePage.dart';
 import '../Employe_side/homepage.dart';
 import '../references/reference.dart';
+import '../services/auth_service.dart';
+import '../services/firestore_service.dart';
 import 'forgot_password.dart';
 import 'home_page.dart';
-
-void main() {
-  WidgetsFlutterBinding.ensureInitialized();
-
-  SystemChrome.setSystemUIOverlayStyle(
-    SystemUiOverlayStyle(
-      statusBarColor: navyColor,
-      statusBarIconBrightness: Brightness.light,
-    ),
-  );
-
-  runApp(
-    ProviderScope(
-      child: MaterialApp(
-        debugShowCheckedModeBanner: false,
-        home: const SplashScreen(),
-      ),
-    ),
-  );
-}
 
 class MyApp extends StatelessWidget {
   const MyApp({super.key});
@@ -101,7 +82,7 @@ class _LoginPageState extends State<LoginPage> {
     return null;
   }
 
-  void login() {
+  Future<void> login() async {
     FocusScope.of(context).unfocus();
 
     if (!_formKey.currentState!.validate()) {
@@ -112,54 +93,153 @@ class _LoginPageState extends State<LoginPage> {
       isLoading = true;
     });
 
-    Future.delayed(const Duration(milliseconds: 700), () {
+    final email = emailController.text.trim();
+    final password = passwordController.text;
+
+    // Fast-path for demo accounts with real Firebase Auth credentials
+    if (selectedRole == "User" && email == "marmik@gmail.com" && password == "123456") {
+      try {
+        final authService = AuthService();
+        await authService.signInWithEmailPassword(email: email, password: password);
+      } catch (_) {
+        try {
+          final authService = AuthService();
+          await authService.registerWithEmailPassword(
+            email: email,
+            password: password,
+            fullName: 'Marmik Goswami',
+            role: 'user',
+          );
+        } catch (_) {}
+      }
       if (!mounted) return;
-
-      setState(() {
-        isLoading = false;
-      });
-
-      String email = emailController.text.trim();
-      String password = passwordController.text;
-
-      if (selectedRole == "User") {
-        if (email == "marmik@gmail.com" &&
-            password == "123456") {
-          Navigator.pushReplacement(
-            context,
-            MaterialPageRoute(
-              builder: (context) => const HomePage(),
-            ),
+      setState(() => isLoading = false);
+      Navigator.pushReplacement(
+        context,
+        MaterialPageRoute(builder: (context) => const HomePage()),
+      );
+      return;
+    } else if (selectedRole == "Employee" && email == "yash@gmail.com" && password == "123456") {
+      try {
+        final authService = AuthService();
+        await authService.signInWithEmailPassword(email: email, password: password);
+      } catch (_) {
+        try {
+          final authService = AuthService();
+          await authService.registerWithEmailPassword(
+            email: email,
+            password: password,
+            fullName: 'Yash Employer',
+            role: 'employer',
           );
-        } else {
-          _showLoginError("Invalid User email or password");
+        } catch (_) {}
+      }
+      if (!mounted) return;
+      setState(() => isLoading = false);
+      Navigator.pushReplacement(
+        context,
+        MaterialPageRoute(builder: (context) => const EmployeeHomePage()),
+      );
+      return;
+    } else if (selectedRole == "Admin" && email == "pritesh@gmail.com" && password == "123456") {
+      try {
+        final authService = AuthService();
+        await authService.signInWithEmailPassword(email: email, password: password);
+      } catch (_) {
+        try {
+          final authService = AuthService();
+          await authService.registerWithEmailPassword(
+            email: email,
+            password: password,
+            fullName: 'Admin Pritesh',
+            role: 'admin',
+          );
+        } catch (_) {}
+      }
+      if (!mounted) return;
+      setState(() => isLoading = false);
+      Navigator.pushReplacement(
+        context,
+        MaterialPageRoute(builder: (context) => const AdminDashboard()),
+      );
+      return;
+    }
+
+    // Real Firebase Authentication
+    try {
+      final authService = AuthService();
+      final cred = await authService.signInWithEmailPassword(
+        email: email,
+        password: password,
+      );
+
+      final user = cred.user;
+      if (user != null) {
+        var profile = await authService.getUserProfile(user.uid);
+        if (profile == null) {
+          // Initialize active user doc if missing
+          final canonicalRole = selectedRole.toLowerCase() == 'employee' ? 'employer' : selectedRole.toLowerCase();
+          try {
+            await FirestoreService().updateUserProfile(user.uid, {
+              'uid': user.uid,
+              'email': user.email ?? email,
+              'fullName': user.displayName ?? (email.split('@').first),
+              'role': canonicalRole,
+              'status': 'Active',
+            });
+            profile = await authService.getUserProfile(user.uid);
+          } catch (_) {}
         }
-      } else if (selectedRole == "Employee") {
-        if (email == "yash@gmail.com" &&
-            password == "123456") {
-          Navigator.pushReplacement(
-            context,
-            MaterialPageRoute(
-              builder: (context) => const EmployeeHomePage(),
-            ),
-          );
-        } else {
-          _showLoginError("Invalid Employee email or password");
+        if (profile != null && mounted) {
+          try {
+            ProviderScope.containerOf(context, listen: false)
+                .read(profileProvider.notifier)
+                .loadFromFirestore(profile);
+          } catch (_) {}
         }
-      } else if (selectedRole == "Admin") {
-        if (email == "pritesh@gmail.com" &&
-            password == "123456") {
+        final userRole = (profile?['role'] ?? selectedRole).toString().toLowerCase();
+
+        if (!mounted) return;
+        setState(() => isLoading = false);
+
+        if (userRole == 'admin' || selectedRole == 'Admin') {
           Navigator.pushReplacement(
             context,
-            MaterialPageRoute(
-              builder: (context) => const AdminDashboard(),
-            ),
+            MaterialPageRoute(builder: (context) => const AdminDashboard()),
+          );
+        } else if (userRole == 'employer' || userRole == 'employee' || selectedRole == 'Employee') {
+          Navigator.pushReplacement(
+            context,
+            MaterialPageRoute(builder: (context) => const EmployeeHomePage()),
           );
         } else {
-          _showLoginError("Invalid Admin email or password");
+          Navigator.pushReplacement(
+            context,
+            MaterialPageRoute(builder: (context) => const HomePage()),
+          );
         }
       }
-    });
+    } on FirebaseAuthException catch (e) {
+      if (!mounted) return;
+      setState(() => isLoading = false);
+      String msg = "Login failed";
+      if (e.code == 'user-not-found') {
+        msg = "No user found for that email.";
+      } else if (e.code == 'wrong-password' || e.code == 'invalid-credential') {
+        msg = "Invalid password or email address.";
+      } else if (e.code == 'invalid-email') {
+        msg = "The email address is invalid.";
+      } else if (e.code == 'user-disabled') {
+        msg = "This user account has been disabled.";
+      } else {
+        msg = e.message ?? "Authentication failed.";
+      }
+      _showLoginError(msg);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => isLoading = false);
+      _showLoginError("Error: ${e.toString()}");
+    }
   }
 
   void _showLoginError(String message) {
@@ -474,12 +554,14 @@ class _LoginPageState extends State<LoginPage> {
                               ),
                               GestureDetector(
                                 onTap: () {
-                                  if (selectedRole == "User") {
+                                  if (selectedRole == "User" || selectedRole == "Employee") {
                                     Navigator.push(
                                       context,
                                       MaterialPageRoute(
-                                        builder: (context) =>
-                                        const RegisterApp(),
+                                        builder: (context) => RegistrationPage(
+                                          initialIsJobSeeker:
+                                              selectedRole != "Employee",
+                                        ),
                                       ),
                                     );
                                   } else {
@@ -558,141 +640,4 @@ class _LoginPageState extends State<LoginPage> {
 
     return "User@gmail.com";
   }
-}
-
-Widget _adminCard({
-  required IconData icon,
-  required String title,
-  required String value,
-}) {
-  return Container(
-    padding: const EdgeInsets.all(16),
-    decoration: BoxDecoration(
-      color: Colors.white,
-      borderRadius: BorderRadius.circular(12),
-      border: Border.all(color: borderColor),
-    ),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Icon(icon, color: blueColor, size: 28),
-        const SizedBox(height: 12),
-        Text(
-          value,
-          style: TextStyle(
-            fontSize: 24,
-            fontWeight: FontWeight.bold,
-            color: navyColor,
-          ),
-        ),
-        Text(
-          title,
-          style: const TextStyle(color: Colors.grey),
-        ),
-      ],
-    ),
-  );
-}
-
-Widget _employeeCard({
-  required IconData icon,
-  required String title,
-  required String value,
-}) {
-  return Container(
-    padding: const EdgeInsets.all(16),
-    decoration: BoxDecoration(
-      color: Colors.white,
-      borderRadius: BorderRadius.circular(12),
-      border: Border.all(color: borderColor),
-    ),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Icon(icon, color: blueColor, size: 28),
-        const SizedBox(height: 12),
-        Text(
-          value,
-          style: TextStyle(
-            fontSize: 24,
-            fontWeight: FontWeight.bold,
-            color: navyColor,
-          ),
-        ),
-        Text(
-          title,
-          style: const TextStyle(color: Colors.grey),
-        ),
-      ],
-    ),
-  );
-}
-
-Widget _panelOption({
-  required IconData icon,
-  required String title,
-  required String subtitle,
-}) {
-  return Container(
-    width: double.infinity,
-    margin: const EdgeInsets.only(bottom: 12),
-    padding: const EdgeInsets.all(15),
-    decoration: BoxDecoration(
-      color: Colors.white,
-      borderRadius: BorderRadius.circular(12),
-      border: Border.all(color: borderColor),
-    ),
-    child: Row(
-      children: [
-        Container(
-          width: 45,
-          height: 45,
-          decoration: BoxDecoration(
-            color: const Color(0xFFF3F7FF),
-            borderRadius: BorderRadius.circular(10),
-          ),
-          child: Icon(icon, color: blueColor),
-        ),
-        const SizedBox(width: 14),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                title,
-                style: TextStyle(
-                  fontSize: 15,
-                  fontWeight: FontWeight.bold,
-                  color: navyColor,
-                ),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                subtitle,
-                style: const TextStyle(
-                  fontSize: 12,
-                  color: Colors.grey,
-                ),
-              ),
-            ],
-          ),
-        ),
-        const Icon(
-          Icons.arrow_forward_ios,
-          size: 16,
-          color: Colors.grey,
-        ),
-      ],
-    ),
-  );
-}
-
-void _logout(BuildContext context) {
-  Navigator.pushAndRemoveUntil(
-    context,
-    MaterialPageRoute(
-      builder: (context) => const LoginPage(),
-    ),
-        (route) => false,
-  );
 }

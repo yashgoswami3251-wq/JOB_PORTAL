@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import '../references/reference.dart';
+import '../services/firestore_service.dart';
+import 'edit_employe.dart';
 
 class EmployerDetailPage extends StatefulWidget {
   final Map<String, dynamic> employer;
@@ -15,11 +17,13 @@ class EmployerDetailPage extends StatefulWidget {
 
 class _EmployerDetailPageState extends State<EmployerDetailPage> {
   late String currentStatus;
+  late Map<String, dynamic> currentEmployer;
 
   @override
   void initState() {
     super.initState();
-    currentStatus = widget.employer['status']?.toString() ?? 'Pending';
+    currentEmployer = Map<String, dynamic>.from(widget.employer);
+    currentStatus = currentEmployer['status']?.toString() ?? 'Pending';
   }
 
   Color _getStatusBackground(String status) {
@@ -53,9 +57,14 @@ class _EmployerDetailPageState extends State<EmployerDetailPage> {
       currentStatus = 'Active';
     });
 
+    final id = widget.employer['id']?.toString();
+    if (id != null && id.isNotEmpty) {
+      FirestoreService().updateUserProfile(id, {'status': 'Active'});
+    }
+
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(
-        content: Text('Posts approved successfully'),
+        content: Text('Posts approved successfully in Firestore'),
         behavior: SnackBarBehavior.floating,
       ),
     );
@@ -98,11 +107,16 @@ class _EmployerDetailPageState extends State<EmployerDetailPage> {
                   currentStatus = 'Blocked';
                 });
 
+                final id = widget.employer['id']?.toString();
+                if (id != null && id.isNotEmpty) {
+                  FirestoreService().updateUserProfile(id, {'status': 'Blocked'});
+                }
+
                 Navigator.pop(context);
 
                 ScaffoldMessenger.of(context).showSnackBar(
                   const SnackBar(
-                    content: Text('Employer account blocked'),
+                    content: Text('Employer account blocked in Firestore'),
                     behavior: SnackBarBehavior.floating,
                   ),
                 );
@@ -123,7 +137,7 @@ class _EmployerDetailPageState extends State<EmployerDetailPage> {
 
   @override
   Widget build(BuildContext context) {
-    final employer = widget.employer;
+    final employer = currentEmployer;
 
     return Scaffold(
       backgroundColor: backgroundColor,
@@ -381,8 +395,23 @@ class _EmployerDetailPageState extends State<EmployerDetailPage> {
         Expanded(
           child: SizedBox(
             height: 38,
-            child: ElevatedButton(
-              onPressed: _approvePosts,
+            child: ElevatedButton.icon(
+              onPressed: () {
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (context) => EditEmployerPage(employer: currentEmployer),
+                  ),
+                ).then((result) {
+                  if (result is Map<String, dynamic> && mounted) {
+                    setState(() {
+                      currentEmployer = result;
+                      currentStatus = result['status']?.toString() ?? currentStatus;
+                    });
+                  }
+                });
+              },
+              icon: const Icon(Icons.edit_outlined, size: 15),
               style: ElevatedButton.styleFrom(
                 backgroundColor: blueColor,
                 foregroundColor: Colors.white,
@@ -391,8 +420,8 @@ class _EmployerDetailPageState extends State<EmployerDetailPage> {
                   borderRadius: BorderRadius.circular(5),
                 ),
               ),
-              child: const Text(
-                'Approve Posts',
+              label: const Text(
+                'Edit Employer',
                 style: TextStyle(
                   fontSize: 11,
                   fontWeight: FontWeight.bold,
@@ -405,70 +434,39 @@ class _EmployerDetailPageState extends State<EmployerDetailPage> {
         Expanded(
           child: SizedBox(
             height: 38,
-            child: OutlinedButton(
-              onPressed: _blockAccount,
-              style: OutlinedButton.styleFrom(
-                foregroundColor: redColor,
-                side: const BorderSide(
-                  color: redColor,
-                ),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(5),
-                ),
-              ),
-              child: const Text(
-                'Block Account',
-                style: TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-            ),
+            child: currentStatus == 'Active'
+                ? OutlinedButton(
+                    onPressed: _blockAccount,
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: redColor,
+                      side: const BorderSide(color: redColor),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(5),
+                      ),
+                    ),
+                    child: const Text(
+                      'Block Account',
+                      style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold),
+                    ),
+                  )
+                : ElevatedButton(
+                    onPressed: _approvePosts,
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: const Color(0xFF138A43),
+                      foregroundColor: Colors.white,
+                      elevation: 0,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(5),
+                      ),
+                    ),
+                    child: const Text(
+                      'Approve Employer',
+                      style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold),
+                    ),
+                  ),
           ),
         ),
       ],
-    );
-  }
-
-  Widget _bottomItem({
-    required IconData icon,
-    required String title,
-    required bool selected,
-  }) {
-    return Expanded(
-      child: GestureDetector(
-        onTap: () {},
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Container(
-              padding: const EdgeInsets.symmetric(
-                horizontal: 10,
-                vertical: 4,
-              ),
-              decoration: BoxDecoration(
-                color: selected
-                    ? const Color(0xFF397184)
-                    : Colors.transparent,
-                borderRadius: BorderRadius.circular(5),
-              ),
-              child: Icon(
-                icon,
-                color: Colors.white,
-                size: 19,
-              ),
-            ),
-            const SizedBox(height: 2),
-            Text(
-              title,
-              style: const TextStyle(
-                color: Colors.white,
-                fontSize: 8,
-              ),
-            ),
-          ],
-        ),
-      ),
     );
   }
 }

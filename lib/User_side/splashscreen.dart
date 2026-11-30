@@ -2,8 +2,14 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../Admin_side/AdminHomePage.dart';
+import '../Employe_side/homepage.dart';
+import '../Riverpod/profileprovider.dart';
 import '../references/reference.dart';
+import '../services/auth_service.dart';
+import 'home_page.dart';
 import 'login.dart';
 
 class SplashScreen extends StatefulWidget {
@@ -20,9 +26,51 @@ class _SplashScreenState extends State<SplashScreen> {
   void initState() {
     super.initState();
 
-    _timer = Timer(const Duration(seconds: 2), () {
+    _timer = Timer(const Duration(seconds: 2), () async {
       if (!mounted) return;
 
+      final authService = AuthService();
+      final user = authService.currentUser;
+
+      if (user != null) {
+        try {
+          final profile = await authService.getUserProfile(user.uid);
+          if (profile != null && mounted) {
+            try {
+              ProviderScope.containerOf(context, listen: false)
+                  .read(profileProvider.notifier)
+                  .loadFromFirestore(profile);
+            } catch (_) {}
+          }
+          final role = (profile?['role'] ?? 'user').toString().toLowerCase();
+
+          if (!mounted) return;
+
+          if (role == 'admin') {
+            Navigator.pushReplacement(
+              context,
+              MaterialPageRoute(builder: (context) => const AdminDashboard()),
+            );
+            return;
+          } else if (role == 'employer' || role == 'employee') {
+            Navigator.pushReplacement(
+              context,
+              MaterialPageRoute(builder: (context) => const EmployeeHomePage()),
+            );
+            return;
+          } else {
+            Navigator.pushReplacement(
+              context,
+              MaterialPageRoute(builder: (context) => const HomePage()),
+            );
+            return;
+          }
+        } catch (_) {
+          // If network error, navigate to login
+        }
+      }
+
+      if (!mounted) return;
       Navigator.pushReplacement(
         context,
         MaterialPageRoute(
